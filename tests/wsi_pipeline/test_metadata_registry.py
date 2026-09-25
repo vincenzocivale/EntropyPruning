@@ -423,3 +423,31 @@ def test_real_registry_eaf_final_wsi_variant_is_src01(tmp_path: Path) -> None:
     rep = registry.representations[resolved_id]
     assert rep.wsi_eaf_variant_id == "src01_keep15"
     assert rep.tile_eaf_variant_id == "src02_keep15"
+
+
+def test_real_registry_eaf_final_resolves_through_frozen_checkpoint_path() -> None:
+    """Task 4 (artifact-layout stabilization pass): eaf_final's checkpoint
+    fields must point at the canonical checkpoints/frozen/... location, not
+    directly at the mutable training-run directory, while the original
+    training-run path is preserved as *_original provenance metadata (not
+    deleted). Skips if $EAF_WSI_ROOT isn't set up on this machine."""
+    import os
+
+    root = os.environ.get("EAF_WSI_ROOT")
+    if not root:
+        pytest.skip("EAF_WSI_ROOT not set")
+    registry = mr.load_and_validate(REAL_REGISTRY_DIR)
+    resolved_id = mr.resolve_eaf_final(registry.representations)
+    rep = registry.representations[resolved_id]
+    assert rep.tile_eaf_checkpoint.startswith("checkpoints/frozen/")
+    assert rep.wsi_eaf_checkpoint.startswith("checkpoints/frozen/")
+    assert rep.tile_eaf_checkpoint_original == (
+        "checkpoints/tile_eaf/distillation/tile_joint_source_keep_conch15/src02_keep15/seed_42/best.pt"
+    )
+    assert rep.wsi_eaf_checkpoint_original == (
+        "checkpoints/wsi_eaf/distillation/wsi_joint_source_keep_conch15_titan/src01_keep15/seed_42/best.pt"
+    )
+    layout = StoreLayout.from_root(Path(root))
+    if not (layout.root / rep.tile_eaf_checkpoint).exists():
+        pytest.skip("frozen checkpoints not materialized on this machine")
+    assert mr.verify_eaf_final_checkpoint_hashes(layout, registry.representations) == resolved_id

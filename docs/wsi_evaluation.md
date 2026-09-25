@@ -759,3 +759,7 @@ impossible to mix on disk:
 and `results/wsi_evaluation/eagle_fig2_mlp/external_v1/` (PathoBench has no
 `eagle_fig2_mlp` results directory -- that combination is rejected before any
 result would be written).
+
+**Artifact layout.** For where raw datasets, manifests, tile/WSI caches,
+training-run directories and the frozen `eaf_final` checkpoints physically
+live under `$EAF_WSI_ROOT`, see `docs/wsi_artifact_layout.md`.

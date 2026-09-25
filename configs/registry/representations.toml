@@ -67,14 +67,20 @@ tile_source_layer = 2
 tile_keep_ratio = 0.15
 tile_eaf_experiment_id = "tile_joint_source_keep_conch15"
 tile_eaf_variant_id = "src02_keep15"
-tile_eaf_checkpoint = "checkpoints/tile_eaf/distillation/tile_joint_source_keep_conch15/src02_keep15/seed_42/best.pt"
+# Resolution prefers the canonical frozen reference (task 2/4, 2026-09-25);
+# it is a symlink to the original training-run checkpoint below, verified
+# byte-identical (sha256 matches) at freeze time. Original path retained as
+# provenance metadata, not deleted/moved.
+tile_eaf_checkpoint = "checkpoints/frozen/conch15_titan/tile_eaf/src02_keep15/best.pt"
+tile_eaf_checkpoint_original = "checkpoints/tile_eaf/distillation/tile_joint_source_keep_conch15/src02_keep15/seed_42/best.pt"
 tile_eaf_checkpoint_sha256 = "f5144983030a28a94dc3638ad3d6096c3a97a80a7c24eaf7a2504c534065b13b"
 wsi_backbone = "titan"
 wsi_source_layer = 1
 wsi_keep_ratio = 0.15
 wsi_eaf_experiment_id = "wsi_joint_source_keep_conch15_titan"
 wsi_eaf_variant_id = "src01_keep15"
-wsi_eaf_checkpoint = "checkpoints/wsi_eaf/distillation/wsi_joint_source_keep_conch15_titan/src01_keep15/seed_42/best.pt"
+wsi_eaf_checkpoint = "checkpoints/frozen/conch15_titan/wsi_eaf/src01_keep15/best.pt"
+wsi_eaf_checkpoint_original = "checkpoints/wsi_eaf/distillation/wsi_joint_source_keep_conch15_titan/src01_keep15/seed_42/best.pt"
 wsi_eaf_checkpoint_sha256 = "507d480e09fb97c38d71402256cb12505623b4658ec64bed8f1b4faa0414be04"
 training_dataset = "histai_core_v1"
 seed = 42

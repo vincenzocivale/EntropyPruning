@@ -32,7 +32,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from src.data.wsi.layout import StoreLayout  # noqa: E402
-from src.wsi_pipeline.metadata_registry import DatasetSpec, load_and_validate  # noqa: E402
+from src.wsi_pipeline.metadata_registry import (  # noqa: E402
+    DatasetSpec,
+    load_and_validate,
+    load_representations,
+    verify_eaf_final_checkpoint_hashes,
+)
 
 
 @dataclass
@@ -130,13 +135,25 @@ def inventory_dataset(dataset: DatasetSpec, layout: StoreLayout) -> DatasetInven
         stages["E_full_wsi"] = StageStatus("E_full_wsi", "VALID_REUSABLE", n, str(full_wsi_dir))
 
     wsi_eaf_checkpoint = layout.root / "checkpoints/wsi_eaf/distillation/wsi_joint_source_keep_conch15_titan/src01_keep15/seed_42/best.pt"
-    if stages["D_eaf_tile"].status == "VALID_REUSABLE" and wsi_eaf_checkpoint.exists():
+    checkpoint_verified = False
+    checkpoint_detail = ""
+    try:
+        representations = load_representations()
+        verify_eaf_final_checkpoint_hashes(layout, representations)
+        checkpoint_verified = True
+    except Exception as exc:  # noqa: BLE001 - readiness reporting, never raise
+        checkpoint_detail = f"checkpoint hash verification failed: {exc}"
+
+    if stages["D_eaf_tile"].status == "VALID_REUSABLE" and checkpoint_verified:
         stages["F_eaf_wsi_live"] = StageStatus(
             "F_eaf_wsi_live", "VALID_REUSABLE", stages["D_eaf_tile"].n_slides, str(wsi_eaf_checkpoint),
-            "computed live from D_eaf_tile at eval time (evaluate_wsi_downstream.py); not a separate materialized cache",
+            "COMPUTABLE (not materialized): computed live from D_eaf_tile at eval time "
+            "(evaluate_wsi_downstream.py) using the hash-verified eaf_final checkpoint; "
+            "never persisted as its own cache directory",
         )
     else:
-        stages["F_eaf_wsi_live"] = StageStatus("F_eaf_wsi_live", "MISSING", 0, str(wsi_eaf_checkpoint), "requires D_eaf_tile + the eaf_final checkpoint")
+        detail = checkpoint_detail or "requires D_eaf_tile + the hash-verified eaf_final checkpoint"
+        stages["F_eaf_wsi_live"] = StageStatus("F_eaf_wsi_live", "MISSING", 0, str(wsi_eaf_checkpoint), detail)
 
     return DatasetInventory(dataset.dataset_id, dataset.cache_cohort, stages)
 

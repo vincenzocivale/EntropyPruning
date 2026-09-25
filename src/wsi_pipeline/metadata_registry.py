@@ -221,6 +221,7 @@ class RepresentationSpec:
     condition: str
     tile_backbone: str = ""
     tile_eaf_checkpoint: str = ""
+    tile_eaf_checkpoint_original: str | None = None
     tile_eaf_checkpoint_sha256: str = ""
     tile_source_layer: int | None = None
     tile_keep_ratio: float | None = None
@@ -228,6 +229,7 @@ class RepresentationSpec:
     tile_eaf_variant_id: str | None = None
     wsi_backbone: str = ""
     wsi_eaf_checkpoint: str = ""
+    wsi_eaf_checkpoint_original: str | None = None
     wsi_eaf_checkpoint_sha256: str = ""
     wsi_source_layer: int | None = None
     wsi_keep_ratio: float | None = None
