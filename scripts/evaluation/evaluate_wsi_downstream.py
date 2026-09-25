@@ -51,6 +51,7 @@ import csv
 import json
 import sys
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -66,6 +67,23 @@ from src.wsi_pipeline.io import read_wsi_output_record  # noqa: E402
 from src.wsi_pipeline.experiment_registry import add_experiment_arguments, prepare_experiment_run  # noqa: E402
 from src.wsi_pipeline.experiment_results import publish_run_summary  # noqa: E402
 from src.evaluation.checkpoints import _load_pruned_titan, _load_wsi_forecaster  # noqa: E402
+
+# Canonical evaluator identity strings (Section 1 of the WSI evaluation
+# refactor spec). These are the only two identifiers a caller/registry/
+# result path may use to name a representation-quality protocol -- never an
+# ambiguous name like "default downstream".
+#
+# - EVALUATOR_STRICT_LINEAR_PROBE: PRIMARY protocol. Frozen embedding ->
+#   StandardScaler (train-only fit) -> LogisticRegression -> predictions. No
+#   hidden layers, no fine-tuning. Implemented by `evaluate_linear_probe`
+#   (within-cohort) and `evaluate_train_test` (external TCGA->CPTAC), and by
+#   `src/wsi_pipeline/pathobench_eval.py::evaluate_pathobench_classification`
+#   for PathoBench's official folds.
+# - EVALUATOR_EAGLE_FIG2_MLP: SECONDARY, EAGLE-compatible comparison protocol
+#   only -- a 2-layer MLP (`evaluate_fig2_protocol`), never the default and
+#   never called a linear probe.
+EVALUATOR_STRICT_LINEAR_PROBE = "strict_linear_probe"
+EVALUATOR_EAGLE_FIG2_MLP = "eagle_fig2_mlp"
 
 
 @dataclass(frozen=True)
@@ -123,6 +141,57 @@ def _read_labels(path: Path) -> dict[str, str]:
     return labels
 
 
+def _read_patient_ids(path: Path) -> dict[str, str]:
+    """Optional `patient_id` column alongside `slide_id,label` in a task's
+    labels CSV: the canonical per-slide patient/case id, when the dataset
+    that produced this label file already knows it (see
+    src/wsi_pipeline/raw_manifest.py, slide_identity.py::patient_id_of, and
+    build_cptac_pathobench_labels.py). Returns {} if the column is absent --
+    that is not an error by itself, only `_resolve_patient_id` below decides
+    whether the absence is fatal for a given slide."""
+    patient_ids: dict[str, str] = {}
+    with open(path, newline="", encoding="utf-8") as handle:
+        reader = csv.DictReader(handle)
+        if reader.fieldnames is None or "patient_id" not in reader.fieldnames:
+            return patient_ids
+        for row in reader:
+            if row["slide_id"] and row.get("patient_id"):
+                patient_ids[row["slide_id"]] = row["patient_id"]
+    return patient_ids
+
+
+def _resolve_patient_id(slide_id: str, patient_id_from_csv: str | None, *, cohort: str, require: bool) -> str:
+    """Canonical patient/case identity for grouping slides, per Phase spec:
+
+    - TCGA slides: truncate the barcode to the first two groups
+      (`TCGA-XX-XXXX`) -- an explicit, TCGA-specific fallback, not a generic
+      default for every dataset.
+    - Any dataset that ships a `patient_id` column in its labels CSV
+      (`_read_patient_ids`): use it verbatim -- this is the canonical id, not
+      a heuristic.
+    - Otherwise: if `require` is True (patient-grouped CV is actually about
+      to run on this slide set), fail loudly rather than silently treating
+      the slide as its own patient. If `require` is False (the caller does
+      not group by patient at all, e.g. `evaluate_train_test`'s single fit),
+      fall back to slide_id -- there is no grouping decision at stake.
+    """
+    if slide_id.startswith("TCGA-"):
+        parts = slide_id.split("-")
+        if len(parts) >= 3:
+            return "-".join(parts[:3])
+        return slide_id
+    if patient_id_from_csv:
+        return patient_id_from_csv
+    if require:
+        raise ValueError(
+            f"cohort={cohort!r} slide_id={slide_id!r}: cannot resolve a canonical patient_id for "
+            "patient-grouped cross-validation. This is not a TCGA cohort and its labels CSV has no "
+            "'patient_id' column. Add a 'patient_id' column to the task's labels CSV (see "
+            "_read_patient_ids) instead of silently grouping one slide per patient."
+        )
+    return slide_id
+
+
 def _baseline_embedding(cohort_dir: Path, slide_id: str) -> np.ndarray | None:
     path = preferred_path(cohort_dir / f"{slide_id}.h5")
     if not path.exists():
@@ -151,14 +220,23 @@ def _pruned_embedding(
 def collect_embeddings(
     task: TaskSpec,
     *,
-    cache_root: Path,
+    cache_root: "Path | Mapping[str, Path]",
     embed_fn,
     min_slides: int,
+    require_patient_id: bool = False,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, int, int]:
     """Returns (X, labels, patient_groups, slide_keys, n_found, n_missing). Labels are returned as the
     original string values; caller label-encodes once both model passes share the
     same slide set (a slide missing under one model's cache must not silently
-    change the label encoding used for another)."""
+    change the label encoding used for another).
+
+    `cache_root` may be a single Path (legacy behaviour: every cohort resolves
+    under `cache_root / cohort`) or a `{cohort_name: Path}` mapping, letting
+    cohorts that live under physically distinct roots (e.g. a TCGA cache tree
+    and a CPTAC cache tree for the same external task) resolve independently
+    -- see `--cohort-root` in `main()`. A cohort missing from the mapping is
+    treated as having no cache (0 found), not an error, since a task may pool
+    cohorts a given representation hasn't been cached for yet."""
     rows: list[np.ndarray] = []
     kept_labels: list[str] = []
     patient_groups: list[str] = []
@@ -167,7 +245,15 @@ def collect_embeddings(
     members = task.members or ((task.cohort, task.labels_path),)
     for cohort, labels_path in members:
         labels = _read_labels(labels_path)
-        cohort_dir = cache_root / cohort
+        patient_ids_csv = _read_patient_ids(labels_path)
+        if isinstance(cache_root, Mapping):
+            cohort_root = cache_root.get(cohort)
+            if cohort_root is None:
+                missing += len(labels)
+                continue
+            cohort_dir = cohort_root
+        else:
+            cohort_dir = cache_root / cohort
         for slide_id, label in labels.items():
             embedding = embed_fn(cohort_dir, slide_id)
             if embedding is None:
@@ -175,7 +261,11 @@ def collect_embeddings(
                 continue
             rows.append(embedding)
             kept_labels.append(label)
-            patient_groups.append(slide_id[:12] if slide_id.startswith("TCGA-") else slide_id)
+            patient_groups.append(
+                _resolve_patient_id(
+                    slide_id, patient_ids_csv.get(slide_id), cohort=cohort, require=require_patient_id
+                )
+            )
             slide_keys.append(f"{cohort}/{slide_id}")
     if not rows:
         return np.empty((0,)), np.empty((0,)), np.empty((0,)), np.empty((0,)), len(rows), missing
@@ -225,14 +315,30 @@ def canonical_task_name(name: str) -> str:
     return _TASK_ALIASES.get(name.lower(), name.lower())
 
 
+# The single LogisticRegression configuration used by every strict-linear-probe
+# call site in this repo (evaluate_train_test here, evaluate_linear_probe
+# below, and src/wsi_pipeline/pathobench_eval.py::evaluate_classification_fold)
+# -- Section 3 of the spec requires FF and EE runs to see identical
+# hyperparameters, so this dict (plus `seed` per call) is the one place that
+# can change them, and every caller records it verbatim in result provenance.
+STRICT_LINEAR_PROBE_LOGREG_KWARGS: dict = {"max_iter": 2000, "class_weight": "balanced", "solver": "lbfgs", "C": 1.0}
+
+
+def _strict_linear_probe_classifier(seed: int):
+    from sklearn.linear_model import LogisticRegression
+
+    return LogisticRegression(random_state=seed, **STRICT_LINEAR_PROBE_LOGREG_KWARGS)
+
+
 def evaluate_train_test(
-    X_train: np.ndarray, y_train_labels: np.ndarray, X_test: np.ndarray, y_test_labels: np.ndarray,
+    X_train: np.ndarray, y_train_labels: np.ndarray, X_test: np.ndarray, y_test_labels: np.ndarray, *, seed: int = 42,
 ) -> dict:
     """Fit once on `train`, evaluate once on disjoint `test` -- no CV, no shared
-    patients possible since train/test come from different cohorts. Mirrors
-    EAGLE's train-on-TCGA/test-on-external-cohort protocol, unlike
-    `evaluate_linear_probe`'s within-cohort k-fold."""
-    from sklearn.linear_model import LogisticRegression
+    patients possible since train/test come from different cohorts. This is
+    the PRIMARY external_v1 (TCGA -> CPTAC) protocol, `strict_linear_probe`:
+    frozen embedding -> train-only StandardScaler -> LogisticRegression ->
+    frozen classifier scored on CPTAC. CPTAC never influences scaler fit,
+    classifier fit, or hyperparameters."""
     from sklearn.metrics import accuracy_score, f1_score, roc_auc_score
     from sklearn.preprocessing import LabelEncoder, StandardScaler
 
@@ -243,13 +349,16 @@ def evaluate_train_test(
     if len(np.unique(y_train)) < 2 or len(np.unique(y_test)) < 2:
         return {"status": "skipped", "reason": "train or test split lacks one class"}
 
-    scaler = StandardScaler().fit(X_train)
+    scaler = StandardScaler().fit(X_train)  # train-only fit; X_test never seen here
     X_train_s, X_test_s = scaler.transform(X_train), scaler.transform(X_test)
-    clf = LogisticRegression(max_iter=2000, class_weight="balanced")
+    clf = _strict_linear_probe_classifier(seed)
     clf.fit(X_train_s, y_train)
     preds = clf.predict(X_test_s)
     result = {
         "status": "ok",
+        "evaluator": EVALUATOR_STRICT_LINEAR_PROBE,
+        "aggregation_method": "single_fit_no_aggregation",
+        "classifier_hyperparameters": {**STRICT_LINEAR_PROBE_LOGREG_KWARGS, "random_state": seed},
         "n_train_slides": int(X_train.shape[0]),
         "n_test_slides": int(X_test.shape[0]),
         "n_classes": n_classes,
@@ -387,6 +496,8 @@ def evaluate_fig2_protocol(
     preds = test_proba.argmax(axis=-1)
     result = {
         "status": "ok",
+        "evaluator": EVALUATOR_EAGLE_FIG2_MLP,
+        "aggregation_method": "probability_ensemble_then_metric",
         "n_train_slides": int(X_train_pool.shape[0]),
         "n_test_slides": int(X_test.shape[0]),
         "n_classes": n_classes,
@@ -400,7 +511,6 @@ def evaluate_fig2_protocol(
 
 
 def evaluate_linear_probe(X: np.ndarray, y_labels: np.ndarray, groups: np.ndarray, *, folds: int, seed: int) -> dict:
-    from sklearn.linear_model import LogisticRegression
     from sklearn.metrics import accuracy_score, f1_score, roc_auc_score
     from sklearn.preprocessing import LabelEncoder, StandardScaler
 
@@ -417,7 +527,7 @@ def evaluate_linear_probe(X: np.ndarray, y_labels: np.ndarray, groups: np.ndarra
             return {"status": "skipped", "reason": "a patient-disjoint fold lacks one class"}
         scaler = StandardScaler().fit(X[train_idx])
         X_train, X_test = scaler.transform(X[train_idx]), scaler.transform(X[test_idx])
-        clf = LogisticRegression(max_iter=2000, class_weight="balanced")
+        clf = _strict_linear_probe_classifier(seed)
         clf.fit(X_train, y[train_idx])
         preds = clf.predict(X_test)
         accuracies.append(accuracy_score(y[test_idx], preds))
@@ -428,6 +538,9 @@ def evaluate_linear_probe(X: np.ndarray, y_labels: np.ndarray, groups: np.ndarra
                 aurocs.append(roc_auc_score(y[test_idx], proba))
     result = {
         "status": "ok",
+        "evaluator": EVALUATOR_STRICT_LINEAR_PROBE,
+        "aggregation_method": "mean_per_fold_metric",
+        "classifier_hyperparameters": {**STRICT_LINEAR_PROBE_LOGREG_KWARGS, "random_state": seed},
         "n_slides": int(X.shape[0]),
         "n_patients": int(len(set(groups))),
         "cv_unit": "patient",
@@ -460,7 +573,7 @@ def _write_results(results: list[dict], experiment_run, args) -> Path:
 
 
 def _collect_pooled(
-    tasks: list[TaskSpec], *, cache_root: Path, embed_fn, min_slides: int,
+    tasks: list[TaskSpec], *, cache_root: Path, embed_fn, min_slides: int, require_patient_id: bool = False,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, int, int]:
     """Concatenate collect_embeddings across every TaskSpec in `tasks` (one per
     cohort sharing the same canonical task name) into a single pooled set.
@@ -469,7 +582,8 @@ def _collect_pooled(
     n_found_total, n_missing_total = 0, 0
     for task in tasks:
         X, y, groups, keys, n_found, n_missing = collect_embeddings(
-            task, cache_root=cache_root, embed_fn=embed_fn, min_slides=min_slides
+            task, cache_root=cache_root, embed_fn=embed_fn, min_slides=min_slides,
+            require_patient_id=require_patient_id,
         )
         if X.shape[0]:
             X_parts.append(X)
@@ -489,7 +603,8 @@ def _collect_pooled(
 
 def run_cross_cohort(
     tasks: list[TaskSpec], *, models: list[tuple[str, object]], train_cohorts: set[str], test_cohorts: set[str],
-    teacher_wsi_root: Path, tile_input_root: Path | None, device: torch.device, min_slides: int, use_wandb: bool,
+    teacher_wsi_root: "Path | Mapping[str, Path]", tile_input_root: "Path | Mapping[str, Path] | None", device: torch.device, min_slides: int, use_wandb: bool,
+    seed: int = 42,
 ) -> list[dict]:
     """EAGLE-style protocol: fit on all labeled slides pooled from `train_cohorts`,
     evaluate once on `test_cohorts` -- no k-fold, no shared patients (disjoint
@@ -540,7 +655,7 @@ def run_cross_cohort(
                 row["reason"] = "train or test split has only 1 class"
                 print(f"[skip] {row['cohort']}/{canonical} model={model_name}: {row['reason']}")
             else:
-                metrics = evaluate_train_test(X_train, y_train, X_test, y_test)
+                metrics = evaluate_train_test(X_train, y_train, X_test, y_test, seed=seed)
                 row.update(metrics)
                 print(f"[eval] {row['cohort']}/{canonical} model={model_name}: {metrics}")
             results.append(row)
@@ -553,7 +668,7 @@ def run_cross_cohort(
 
 def run_fig2_protocol(
     tasks: list[TaskSpec], *, models: list[tuple[str, object]], train_cohorts: set[str], test_cohorts: set[str],
-    teacher_wsi_root: Path, tile_input_root: Path | None, device: torch.device, min_slides: int, use_wandb: bool,
+    teacher_wsi_root: "Path | Mapping[str, Path]", tile_input_root: "Path | Mapping[str, Path] | None", device: torch.device, min_slides: int, use_wandb: bool,
     folds: int, seed: int,
 ) -> list[dict]:
     """EAGLE's main-benchmark (Fig. 1-5) protocol: 5-fold-ensemble MLP head
@@ -583,7 +698,8 @@ def run_fig2_protocol(
                 cache_root = tile_input_root
 
             X_train, y_train, groups_train, _k1, n_found_tr, n_missing_tr = _collect_pooled(
-                train_tasks, cache_root=cache_root, embed_fn=embed_fn, min_slides=min_slides
+                train_tasks, cache_root=cache_root, embed_fn=embed_fn, min_slides=min_slides,
+                require_patient_id=True,  # groups_train drives patient-grouped CV splits below
             )
             X_test, y_test, _g2, _k2, n_found_te, n_missing_te = _collect_pooled(
                 test_tasks, cache_root=cache_root, embed_fn=embed_fn, min_slides=min_slides
@@ -637,6 +753,21 @@ def main() -> int:
         "one subdirectory per cohort matching --teacher-wsi-root's",
     )
     parser.add_argument(
+        "--cohort-root", action="append", default=[], metavar="COHORT=PATH",
+        help="Repeatable: override --teacher-wsi-root for one cohort with an explicit path "
+        "(e.g. CPTAC-LUAD=/data/.../caches/wsi_eaf/cptac_v1/titan/CPTAC-LUAD). Lets "
+        "--train-cohort/--test-cohort pool cohorts that live under physically distinct cache "
+        "roots (TCGA vs CPTAC) in one run, without requiring a shared root or a symlink mirror. "
+        "Any cohort not given here still resolves under the flat --teacher-wsi-root as before "
+        "(fully backward compatible). See --tile-cohort-root for --tile-input-root's equivalent "
+        "-- the two are independent, never merged into one mapping.",
+    )
+    parser.add_argument(
+        "--tile-cohort-root", action="append", default=[], metavar="COHORT=PATH",
+        help="Repeatable: same override mechanism as --cohort-root, but for --tile-input-root "
+        "(the pruned-tile-encoder cache a --pruned-checkpoint reads from).",
+    )
+    parser.add_argument(
         "--pruned-checkpoint", type=Path, action="append", default=[],
         help="Repeatable: a WSI-EAF Stage-2 best_<run>.pt (distill_wsi_titan.py). "
         "Evaluated in addition to the always-included frozen baseline.",
@@ -687,8 +818,35 @@ def main() -> int:
         print("nothing to evaluate -- no <cohort>/labels/*.csv found yet (expected while TCGA/CPTAC downloads are in progress)")
         return 0
 
-    if args.pruned_checkpoint and args.tile_input_root is None:
-        raise SystemExit("--tile-input-root is required when --pruned-checkpoint is given")
+    if args.pruned_checkpoint and args.tile_input_root is None and not args.tile_cohort_root:
+        raise SystemExit("--tile-input-root is required when --pruned-checkpoint is given (or supply --tile-cohort-root for every cohort)")
+
+    def _parse_overrides(entries: list[str], flag_name: str) -> dict[str, Path]:
+        overrides: dict[str, Path] = {}
+        for entry in entries:
+            if "=" not in entry:
+                raise SystemExit(f"{flag_name} must be COHORT=PATH, got {entry!r}")
+            cohort, path_str = entry.split("=", 1)
+            overrides[cohort] = Path(path_str)
+        return overrides
+
+    def _rooted(default_root: Path | None, overrides: dict[str, Path]) -> "Path | Mapping[str, Path] | None":
+        """Fold per-cohort overrides into a mapping when any are given, else
+        pass the flat root through unchanged (legacy, fully backward
+        compatible behaviour)."""
+        if not overrides:
+            return default_root
+        all_cohorts = {t.cohort for t in tasks if not t.members} | {c for t in tasks for c, _ in (t.members or ())}
+        mapping: dict[str, Path] = {}
+        for cohort in all_cohorts:
+            if cohort in overrides:
+                mapping[cohort] = overrides[cohort]
+            elif default_root is not None:
+                mapping[cohort] = default_root / cohort
+        return mapping
+
+    teacher_wsi_root_resolved = _rooted(args.teacher_wsi_root, _parse_overrides(args.cohort_root, "--cohort-root"))
+    tile_input_root_resolved = _rooted(args.tile_input_root, _parse_overrides(args.tile_cohort_root, "--tile-cohort-root"))
 
     models: list[tuple[str, object]] = [("baseline", None)]
     for ckpt in args.pruned_checkpoint:
@@ -708,14 +866,14 @@ def main() -> int:
         if args.classifier == "mlp":
             results = run_fig2_protocol(
                 tasks, models=models, train_cohorts=set(args.train_cohort), test_cohorts=set(args.test_cohort),
-                teacher_wsi_root=args.teacher_wsi_root, tile_input_root=args.tile_input_root, device=device,
+                teacher_wsi_root=teacher_wsi_root_resolved, tile_input_root=tile_input_root_resolved, device=device,
                 min_slides=args.min_slides, use_wandb=use_wandb, folds=args.folds, seed=args.seed,
             )
         else:
             results = run_cross_cohort(
                 tasks, models=models, train_cohorts=set(args.train_cohort), test_cohorts=set(args.test_cohort),
-                teacher_wsi_root=args.teacher_wsi_root, tile_input_root=args.tile_input_root, device=device,
-                min_slides=args.min_slides, use_wandb=use_wandb,
+                teacher_wsi_root=teacher_wsi_root_resolved, tile_input_root=tile_input_root_resolved, device=device,
+                min_slides=args.min_slides, use_wandb=use_wandb, seed=args.seed,
             )
         _write_results(results, experiment_run, args)
         if use_wandb:
@@ -738,7 +896,8 @@ def main() -> int:
                 cache_root = args.tile_input_root
 
             X, y, groups, keys, n_found, n_missing = collect_embeddings(
-                task, cache_root=cache_root, embed_fn=embed_fn, min_slides=args.min_slides
+                task, cache_root=cache_root, embed_fn=embed_fn, min_slides=args.min_slides,
+                require_patient_id=True,  # this is the patient-grouped StratifiedGroupKFold protocol
             )
             prepared.append((model_name, X, y, groups, keys, n_found, n_missing))
         paired = _paired_indices([item[4] for item in prepared])

@@ -37,6 +37,40 @@ def load_case_to_slides(cohort_key: str) -> dict[str, list[str]]:
     return mapping
 
 
+def load_case_labels(tsv_path: Path, task_col: str) -> dict[str, str]:
+    """One label per case_id, deduplicated.
+
+    PathoBench's cptac_* split TSVs are PATIENT-LEVEL mutation/status calls,
+    but are written with one row per PathoBench "slide" unit (case_id
+    repeated across rows like `C3L-00095-21`/`-22`/`-23` for a
+    multi-specimen case) -- the label value is identical across all of a
+    case's repeated rows (verified for all six affected tasks during the
+    Phase 2A audit: 0 inconsistent-label cases found). Deduplicating by
+    case_id here (first-seen label wins) is what fixes the root cause: the
+    old code joined the FULL per-cohort slide list against EVERY repeated
+    split row for a case, re-emitting each real manifest slide once per
+    repeated row (N manifest slides x M repeated split rows for that case
+    instead of N). Raises if a case's repeated rows ever disagree, rather
+    than silently picking one -- that would be a real label conflict, not
+    this duplication bug.
+    """
+    labels: dict[str, str] = {}
+    with open(tsv_path, newline="", encoding="utf-8") as handle:
+        reader = csv.DictReader(handle, delimiter="\t")
+        for row in reader:
+            case_id = row.get("case_id", "").strip()
+            label = row.get(task_col, "").strip()
+            if not case_id or label in ("", "nan", "NA"):
+                continue
+            if case_id in labels and labels[case_id] != label:
+                raise ValueError(
+                    f"{tsv_path}: case_id={case_id!r} has conflicting labels "
+                    f"{labels[case_id]!r} vs {label!r} across repeated split rows"
+                )
+            labels.setdefault(case_id, label)
+    return labels
+
+
 def main() -> int:
     total_tasks = 0
     total_rows = 0
@@ -52,16 +86,15 @@ def main() -> int:
             if not tsv_path.exists():
                 continue
             task_col = task_dir.name
+            case_labels = load_case_labels(tsv_path, task_col)
             rows: list[tuple[str, str]] = []
-            with open(tsv_path, newline="", encoding="utf-8") as handle:
-                reader = csv.DictReader(handle, delimiter="\t")
-                for row in reader:
-                    case_id = row.get("case_id", "").strip()
-                    label = row.get(task_col, "").strip()
-                    if not case_id or label in ("", "nan", "NA"):
-                        continue
-                    for slide_id in case_to_slides.get(case_id, []):
-                        rows.append((slide_id, label))
+            for case_id, label in case_labels.items():
+                # One row per REAL manifest slide for this case -- legitimate
+                # multi-slide-per-patient cases are preserved (e.g. a case
+                # with 2 manifest slides still yields 2 rows, one per slide,
+                # each carrying that case's one canonical label).
+                for slide_id in case_to_slides.get(case_id, []):
+                    rows.append((slide_id, label))
             if not rows:
                 continue
             out_path = out_labels_dir / f"{task_col}.csv"

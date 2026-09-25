@@ -1,0 +1,357 @@
+version = 1
+# Canonical task registry -- Phase 1 (see docs/wsi_evaluation.md).
+#
+# task_type: "binary_classification" | "multiclass_classification" | "survival"
+# evaluation_protocol names an evaluator already implemented in
+# scripts/evaluation/evaluate_wsi_downstream.py (reused, not reimplemented):
+#   - "eagle_fig2_external": evaluate_fig2_protocol() -- 5-fold train-pool MLP
+#     ensemble, scored once on a disjoint external test cohort (EAGLE Fig.2).
+#   - "linear_probe_kfold": evaluate_linear_probe() -- patient-grouped k-fold
+#     logistic regression within one cohort/dataset.
+#   - "survival_NOT_READY": no evaluator implemented yet; audit/dispatch must
+#     fail closed rather than approximate survival as classification.
+#
+# canonical_target is the alias-normalized label name (see
+# src/wsi_pipeline/metadata_registry.py::canonical_task_name, which extends
+# the existing evaluate_wsi_downstream._TASK_ALIASES table). raw_target_columns
+# records the literal column/file-stem name observed on disk per dataset_id so
+# capitalization/spelling quirks (EGFR_mutation vs egfr_mutation) are resolved
+# centrally instead of by each caller.
+
+# ============================== external_v1 ==============================
+
+[tasks.external_tcga_cptac_brca_pik3ca]
+benchmark_family = "external"
+task_type = "binary_classification"
+evaluation_protocol = "eagle_fig2_external"
+train_datasets = ["tcga_brca"]
+test_datasets = ["cptac_brca"]
+canonical_target = "pik3ca_mutation"
+raw_target_columns = { tcga_brca = "pik3ca_mutation", cptac_brca = "PIK3CA_mutation" }
+case_grouping = "patient"
+metrics = ["auroc", "accuracy", "f1_macro"]
+
+[tasks.external_tcga_cptac_crc_kras]
+benchmark_family = "external"
+task_type = "binary_classification"
+evaluation_protocol = "eagle_fig2_external"
+train_datasets = ["tcga_coad", "tcga_read"]
+test_datasets = ["cptac_coad"]
+canonical_target = "kras_mutation"
+raw_target_columns = { tcga_coad = "kras_mutation", tcga_read = "kras_mutation", cptac_coad = "KRAS_mutation" }
+case_grouping = "patient"
+metrics = ["auroc", "accuracy", "f1_macro"]
+
+[tasks.external_tcga_cptac_crc_msi]
+benchmark_family = "external"
+task_type = "binary_classification"
+evaluation_protocol = "eagle_fig2_external"
+train_datasets = ["tcga_coad", "tcga_read"]
+test_datasets = ["cptac_coad"]
+canonical_target = "msi_status"
+raw_target_columns = { tcga_coad = "msi_status", tcga_read = "msi_status", cptac_coad = "MSI_H" }
+case_grouping = "patient"
+metrics = ["auroc", "accuracy", "f1_macro"]
+
+[tasks.external_tcga_cptac_luad_egfr]
+benchmark_family = "external"
+task_type = "binary_classification"
+evaluation_protocol = "eagle_fig2_external"
+train_datasets = ["tcga_luad"]
+test_datasets = ["cptac_luad"]
+canonical_target = "egfr_mutation"
+raw_target_columns = { tcga_luad = "egfr_mutation", cptac_luad = "EGFR_mutation" }
+case_grouping = "patient"
+metrics = ["auroc", "accuracy", "f1_macro"]
+
+[tasks.external_tcga_cptac_luad_stk11]
+benchmark_family = "external"
+task_type = "binary_classification"
+evaluation_protocol = "eagle_fig2_external"
+train_datasets = ["tcga_luad"]
+test_datasets = ["cptac_luad"]
+canonical_target = "stk11_mutation"
+raw_target_columns = { tcga_luad = "stk11_mutation", cptac_luad = "STK11_mutation" }
+case_grouping = "patient"
+metrics = ["auroc", "accuracy", "f1_macro"]
+
+[tasks.external_tcga_cptac_luad_tp53]
+benchmark_family = "external"
+task_type = "binary_classification"
+evaluation_protocol = "eagle_fig2_external"
+train_datasets = ["tcga_luad"]
+test_datasets = ["cptac_luad"]
+canonical_target = "tp53_mutation"
+raw_target_columns = { tcga_luad = "tp53_mutation", cptac_luad = "TP53_mutation" }
+case_grouping = "patient"
+metrics = ["auroc", "accuracy", "f1_macro"]
+
+# =========================== pathobench_core_v1 ===========================
+# Task membership frozen BEFORE any downstream EAF result was inspected
+# (see docs/wsi_evaluation.md "Non-goals"). Each task must use the official
+# PathoBench local split (configs/registry references the k=all.tsv under
+# datasets/downstream/wsi_level/pathobench_v1/splits/<pathobench_dataset_key>/<task_col>/),
+# never a regenerated random split.
+
+[tasks.pathobench_bracs_coarse]
+benchmark_family = "pathobench"
+task_type = "multiclass_classification"
+evaluation_protocol = "linear_probe_kfold"
+train_datasets = ["bracs"]
+test_datasets = []
+canonical_target = "slidelevel_coarse"
+raw_target_columns = { bracs = "slidelevel_coarse" }
+case_grouping = "slide"
+split_source = "datasets/downstream/wsi_level/pathobench_v1/splits/bracs/slidelevel_coarse/k=all.tsv"
+metrics = ["bacc"]
+
+[tasks.pathobench_mut_het_rcc_pbrm1]
+benchmark_family = "pathobench"
+task_type = "binary_classification"
+evaluation_protocol = "linear_probe_kfold"
+train_datasets = ["mut_het_rcc"]
+test_datasets = []
+canonical_target = "pbrm1_mutation"
+raw_target_columns = { mut_het_rcc = "PBRM1_mutation" }
+case_grouping = "patient"
+split_source = "datasets/downstream/wsi_level/pathobench_v1/splits/mut-het-rcc/PBRM1_mutation/k=all.tsv"
+metrics = ["macro_ovr_auc"]
+
+[tasks.pathobench_ucla_lung_progression]
+benchmark_family = "pathobench"
+task_type = "binary_classification"
+evaluation_protocol = "linear_probe_kfold"
+train_datasets = ["ucla_lung"]
+test_datasets = []
+canonical_target = "progression_regression"
+raw_target_columns = { ucla_lung = "progression_regression" }
+case_grouping = "patient"
+split_source = "datasets/downstream/wsi_level/pathobench_v1/splits/ucla_lung/progression_regression/k=all.tsv"
+metrics = ["macro_ovr_auc"]
+
+[tasks.pathobench_valentino_msi]
+benchmark_family = "pathobench"
+task_type = "binary_classification"
+evaluation_protocol = "linear_probe_kfold"
+train_datasets = ["valentino"]
+test_datasets = []
+canonical_target = "valentino_msi"
+raw_target_columns = { valentino = "valentino_msi" }
+case_grouping = "patient"
+split_source = "datasets/downstream/wsi_level/pathobench_v1/splits/crc_outcomes/valentino_msi/k=all.tsv"
+metrics = ["macro_ovr_auc"]
+
+[tasks.pathobench_valentino_os]
+benchmark_family = "pathobench"
+task_type = "survival"
+evaluation_protocol = "survival_NOT_READY"
+train_datasets = ["valentino"]
+test_datasets = []
+canonical_target = "os_valentino"
+raw_target_columns = { valentino = "OS_VALENTINO" }
+case_grouping = "patient"
+split_source = "datasets/downstream/wsi_level/pathobench_v1/splits/crc_outcomes/OS_VALENTINO/k=all.tsv"
+survival_event_field = "OS_VALENTINO_event"
+survival_time_field = "OS_VALENTINO_days"
+metrics = ["cindex"]
+notes = "Survival, not classification. Official split encodes event/time as separate extra_cols; the quartile*event label_dict in PathoBench's config.yaml is a display bucketing, not the target -- the evaluator must consume (event, time) directly, never the bucketed integer as a class label."
+
+# ============================ extended tasks ==============================
+# NOT part of pathobench_core_v1 or external_v1 (see configs/registry/benchmarks.toml
+# and docs/wsi_dataset_catalog.md). Registered here because their raw<->PathoBench
+# mapping evidence is at least partially recorded (dataset.toml notes /
+# docs/wsi_evaluation.md); representation caches do not exist for any of them
+# yet, and several (CZI-backed) have no preprocessing support at all. See
+# docs/wsi_dataset_catalog.md for full per-dataset status. Registering a task
+# here is a documentation/bookkeeping act -- it does NOT imply the task is
+# runnable, and it must never be added to benchmarks.pathobench_core_v1
+# post-hoc (see tests/wsi_pipeline/test_metadata_registry_extended.py).
+
+[tasks.pathobench_bracs_fine]
+benchmark_family = "pathobench"
+task_type = "multiclass_classification"
+evaluation_protocol = "linear_probe_kfold"
+train_datasets = ["bracs"]
+test_datasets = []
+canonical_target = "slidelevel_fine"
+raw_target_columns = { bracs = "slidelevel_fine" }
+case_grouping = "slide"
+split_source = "datasets/downstream/wsi_level/pathobench_v1/splits/bracs/slidelevel_fine/k=all.tsv"
+metrics = ["bacc"]
+notes = "EXTENDED (not in pathobench_core_v1). Shares the same 547/547 raw<->PathoBench mapping already verified for pathobench_bracs_coarse (same dataset, same raw WSI set, same official BRACS.xlsx patient mapping) -- no new inference needed once bracs representations exist. Fine-grained (7-class) BRACS subtype, not the coarse 3-class task."
+
+[tasks.pathobench_mut_het_rcc_bap1]
+benchmark_family = "pathobench"
+task_type = "binary_classification"
+evaluation_protocol = "linear_probe_kfold"
+train_datasets = ["mut_het_rcc"]
+test_datasets = []
+canonical_target = "bap1_mutation"
+raw_target_columns = { mut_het_rcc = "BAP1_mutation" }
+case_grouping = "patient"
+split_source = "datasets/downstream/wsi_level/pathobench_v1/splits/mut-het-rcc/BAP1_mutation/k=all.tsv"
+metrics = ["macro_ovr_auc"]
+notes = "EXTENDED (not in pathobench_core_v1). Reuses the same 1291/1291 MUT-HET-RCC representation already required for pathobench_mut_het_rcc_pbrm1 -- adding this task needs a downstream head only, no new WSI inference."
+
+[tasks.pathobench_mut_het_rcc_setd2]
+benchmark_family = "pathobench"
+task_type = "binary_classification"
+evaluation_protocol = "linear_probe_kfold"
+train_datasets = ["mut_het_rcc"]
+test_datasets = []
+canonical_target = "setd2_mutation"
+raw_target_columns = { mut_het_rcc = "SETD2_mutation" }
+case_grouping = "patient"
+split_source = "datasets/downstream/wsi_level/pathobench_v1/splits/mut-het-rcc/SETD2_mutation/k=all.tsv"
+metrics = ["macro_ovr_auc"]
+notes = "EXTENDED (not in pathobench_core_v1). Same representation-reuse note as pathobench_mut_het_rcc_bap1."
+
+[tasks.pathobench_valentino_molecular_subtype]
+benchmark_family = "pathobench"
+task_type = "multiclass_classification"
+evaluation_protocol = "linear_probe_kfold"
+train_datasets = ["valentino"]
+test_datasets = []
+canonical_target = "valentino_molecular_subtype"
+raw_target_columns = { valentino = "valentino_molecular_subtype" }
+case_grouping = "patient"
+split_source = "datasets/downstream/wsi_level/pathobench_v1/splits/crc_outcomes/valentino_molecular_subtype/k=all.tsv"
+metrics = ["macro_ovr_auc"]
+notes = "EXTENDED (not in pathobench_core_v1). 96/96 raw<->PathoBench mapping reported against the same 178-slide local VALENTINO .tif subcohort used by pathobench_valentino_msi/os -- once FF/EE representations exist for those 178 slides, no new WSI inference is needed for this task."
+
+[tasks.pathobench_valentino_pfs]
+benchmark_family = "pathobench"
+task_type = "survival"
+evaluation_protocol = "survival_NOT_READY"
+train_datasets = ["valentino"]
+test_datasets = []
+canonical_target = "pfs_valentino"
+raw_target_columns = { valentino = "PFS_VALENTINO" }
+case_grouping = "patient"
+split_source = "datasets/downstream/wsi_level/pathobench_v1/splits/crc_outcomes/PFS_VALENTINO/k=all.tsv"
+survival_event_field = "PFS_VALENTINO_event"
+survival_time_field = "PFS_VALENTINO_days"
+metrics = ["cindex"]
+notes = "EXTENDED (not in pathobench_core_v1). True survival endpoint (event+time), same NOT_READY survival-evaluator blocker as pathobench_valentino_os (Section 6/20 of docs/wsi_evaluation.md) -- never substitute the bucketed integer label as a classification target. Reuses the same 178-slide VALENTINO representation as pathobench_valentino_os/msi/molecular_subtype."
+
+[tasks.pathobench_surgen_os]
+benchmark_family = "pathobench"
+task_type = "survival"
+evaluation_protocol = "survival_NOT_READY"
+train_datasets = ["surgen_sr386"]
+test_datasets = []
+canonical_target = "os_surgen"
+raw_target_columns = { surgen_sr386 = "OS" }
+case_grouping = "patient"
+survival_event_field = "OS_event"
+survival_time_field = "OS_days"
+metrics = ["cindex"]
+notes = "EXTENDED_HIGH_PRIORITY, NOT part of pathobench_core_v1. Verified raw<->PathoBench mapping: OS=144/144 (see docs/wsi_dataset_catalog.md). No split_source recorded here -- the official SR386 split file path was not located/verified in this pass; do not assume k=all.tsv naming without confirming. Blocked on (a) CZI preprocessing support (dataset surgen_sr386 has no reader yet) and (b) the same survival-evaluator NOT_READY blocker as Valentino OS/PFS. Registering this task does not make it runnable."
+
+[tasks.pathobench_surgen_died_within_5_years]
+benchmark_family = "pathobench"
+task_type = "binary_classification"
+evaluation_protocol = "linear_probe_kfold"
+train_datasets = ["surgen_sr386"]
+test_datasets = []
+canonical_target = "died_within_5_years"
+raw_target_columns = { surgen_sr386 = "died_within_5_years" }
+case_grouping = "patient"
+metrics = ["macro_ovr_auc"]
+notes = "EXTENDED_HIGH_PRIORITY, NOT part of pathobench_core_v1. Shares the SR386 namespace with pathobench_surgen_os but per-task mapping coverage for died_within_5_years specifically was NOT individually re-verified in this pass -- only inferred from the shared SR386 namespace/manifest, not confirmed row-by-row the way OS=144/144 was. Treat mapping status as UNVERIFIED until confirmed. Blocked on CZI preprocessing (no reader in this repo yet); once implemented for surgen_sr386, reuses the same single dataset representation as OS/braf/mmr/ras (no new inference)."
+
+[tasks.pathobench_surgen_braf]
+benchmark_family = "pathobench"
+task_type = "binary_classification"
+evaluation_protocol = "linear_probe_kfold"
+train_datasets = ["surgen_sr386"]
+test_datasets = []
+canonical_target = "braf_mutant_binary"
+raw_target_columns = { surgen_sr386 = "braf_mutant_binary" }
+case_grouping = "patient"
+metrics = ["macro_ovr_auc"]
+notes = "EXTENDED_HIGH_PRIORITY, NOT part of pathobench_core_v1. Mapping only inferred from shared SR386 namespace (see pathobench_surgen_os for the one individually-verified SR386 task), not individually confirmed -- mark UNVERIFIED. Blocked on CZI preprocessing; reuses the surgen_sr386 dataset representation shared with OS/died_within_5_years/mmr/ras."
+
+[tasks.pathobench_surgen_mmr]
+benchmark_family = "pathobench"
+task_type = "binary_classification"
+evaluation_protocol = "linear_probe_kfold"
+train_datasets = ["surgen_sr386"]
+test_datasets = []
+canonical_target = "mmr_loss_binary"
+raw_target_columns = { surgen_sr386 = "mmr_loss_binary" }
+case_grouping = "patient"
+metrics = ["macro_ovr_auc"]
+notes = "EXTENDED_HIGH_PRIORITY, NOT part of pathobench_core_v1. Mapping only inferred from shared SR386 namespace, not individually confirmed -- mark UNVERIFIED. Blocked on CZI preprocessing; reuses the surgen_sr386 dataset representation shared with OS/died_within_5_years/braf/ras."
+
+[tasks.pathobench_surgen_ras]
+benchmark_family = "pathobench"
+task_type = "binary_classification"
+evaluation_protocol = "linear_probe_kfold"
+train_datasets = ["surgen_sr386"]
+test_datasets = []
+canonical_target = "ras_mutant_binary"
+raw_target_columns = { surgen_sr386 = "ras_mutant_binary" }
+case_grouping = "patient"
+metrics = ["macro_ovr_auc"]
+notes = "EXTENDED_HIGH_PRIORITY, NOT part of pathobench_core_v1. Mapping only inferred from shared SR386 namespace, not individually confirmed -- mark UNVERIFIED. Blocked on CZI preprocessing; reuses the surgen_sr386 dataset representation shared with OS/died_within_5_years/braf/mmr."
+
+[tasks.pathobench_valentino_braf_grading]
+benchmark_family = "pathobench"
+task_type = "multiclass_classification"
+evaluation_protocol = "linear_probe_kfold"
+train_datasets = ["valentino_braf_missoni"]
+test_datasets = []
+canonical_target = "braf_grading"
+raw_target_columns = { valentino_braf_missoni = "braf_grading" }
+case_grouping = "patient"
+metrics = ["bacc"]
+notes = "EXTENDED, NOT part of pathobench_core_v1. Valentino BRAF subcohort (234 raw .czi slides per prior audit; local per-task coverage not independently re-verified in this pass -- mark UNVERIFIED). Blocked on CZI reader (same blocker class as surgen_sr386; a CZI reader built for SURGEN should be reusable here, but is not yet implemented for either)."
+
+[tasks.pathobench_valentino_braf_mmr]
+benchmark_family = "pathobench"
+task_type = "binary_classification"
+evaluation_protocol = "linear_probe_kfold"
+train_datasets = ["valentino_braf_missoni"]
+test_datasets = []
+canonical_target = "braf_mmr"
+raw_target_columns = { valentino_braf_missoni = "braf_mmr" }
+case_grouping = "patient"
+metrics = ["macro_ovr_auc"]
+notes = "EXTENDED, NOT part of pathobench_core_v1. Same Valentino BRAF subcohort/blocker as pathobench_valentino_braf_grading; coverage UNVERIFIED."
+
+[tasks.pathobench_valentino_braf_tils]
+benchmark_family = "pathobench"
+task_type = "binary_classification"
+evaluation_protocol = "linear_probe_kfold"
+train_datasets = ["valentino_braf_missoni"]
+test_datasets = []
+canonical_target = "braf_tils"
+raw_target_columns = { valentino_braf_missoni = "braf_tils" }
+case_grouping = "patient"
+metrics = ["macro_ovr_auc"]
+notes = "EXTENDED, NOT part of pathobench_core_v1. Same Valentino BRAF subcohort/blocker as pathobench_valentino_braf_grading; coverage UNVERIFIED."
+
+[tasks.pathobench_valentino_braf_synapto]
+benchmark_family = "pathobench"
+task_type = "binary_classification"
+evaluation_protocol = "linear_probe_kfold"
+train_datasets = ["valentino_braf_missoni"]
+test_datasets = []
+canonical_target = "braf_synapto"
+raw_target_columns = { valentino_braf_missoni = "braf_synapto" }
+case_grouping = "patient"
+metrics = ["macro_ovr_auc"]
+notes = "EXTENDED, NOT part of pathobench_core_v1. Same Valentino BRAF subcohort/blocker as pathobench_valentino_braf_grading; coverage UNVERIFIED."
+
+[tasks.pathobench_valentino_braf_lymphovas_invasion]
+benchmark_family = "pathobench"
+task_type = "binary_classification"
+evaluation_protocol = "linear_probe_kfold"
+train_datasets = ["valentino_braf_missoni"]
+test_datasets = []
+canonical_target = "braf_lymphovas_invasion"
+raw_target_columns = { valentino_braf_missoni = "braf_lymphovas_invasion" }
+case_grouping = "patient"
+metrics = ["macro_ovr_auc"]
+notes = "EXTENDED, NOT part of pathobench_core_v1. Same Valentino BRAF subcohort/blocker as pathobench_valentino_braf_grading; coverage UNVERIFIED."

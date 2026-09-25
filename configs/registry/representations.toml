@@ -1,0 +1,107 @@
+version = 1
+# Representation / model registry -- Phase 1 (see docs/wsi_evaluation.md).
+#
+# A representation describes HOW a WSI slide embedding was produced,
+# independent of any downstream task. Paths below point at existing,
+# immutable artifacts (checkpoints/caches already on disk); Phase 1 does not
+# move or regenerate any of them.
+#
+# condition is one of:
+#   FF -- full tile encoder  -> full WSI encoder   (frozen baseline)
+#   EF -- EAF tile encoder   -> full WSI encoder    (tile-pruning isolation diagnostic)
+#   EE -- EAF tile encoder   -> EAF WSI encoder      (primary EAF candidate)
+#   FE -- full tile encoder  -> EAF WSI encoder      (see `fe_validity` below)
+#
+# fe_validity is only meaningful for condition="FE" representations and must
+# be one of: "supported" | "diagnostic_only" | "distribution_shift" |
+# "unsupported_for_primary_comparison". It is omitted for FF/EF/EE.
+
+[representations.full_tile__full_wsi]
+condition = "FF"
+tile_backbone = "conch_v15"
+tile_eaf_checkpoint = ""
+wsi_backbone = "titan"
+wsi_eaf_checkpoint = ""
+training_dataset = ""
+notes = "Frozen baseline: unmodified CONCH v1.5 tile embeddings fed to unmodified TITAN. Cached per cohort under caches/wsi_eaf/<cache_key>/titan/<cohort>/*.h5 (see StoreLayout / legacy cache resolver)."
+
+[representations.src00_keep15]
+condition = "EE"
+tile_backbone = "conch_v15"
+tile_source_layer = 2
+tile_keep_ratio = 0.15
+tile_eaf_experiment_id = "tile_joint_source_keep_conch15"
+tile_eaf_variant_id = "src02_keep15"
+tile_eaf_checkpoint = "checkpoints/tile_eaf/distillation/tile_joint_source_keep_conch15/src02_keep15/seed_42/best.pt"
+tile_eaf_checkpoint_sha256 = "f5144983030a28a94dc3638ad3d6096c3a97a80a7c24eaf7a2504c534065b13b"
+wsi_backbone = "titan"
+wsi_source_layer = 0
+wsi_keep_ratio = 0.15
+wsi_eaf_experiment_id = "wsi_joint_source_keep_conch15_titan"
+wsi_eaf_variant_id = "src00_keep15"
+wsi_eaf_checkpoint = "checkpoints/wsi_eaf/distillation/wsi_joint_source_keep_conch15_titan/src00_keep15/seed_42/best.pt"
+wsi_eaf_checkpoint_sha256 = "051e500872b236b453df984bb9764238d246058010a718b156dd162217dfbe20"
+training_dataset = "histai_core_v1"
+seed = 42
+wsi_trained_with_tile_variant_id = "src02_keep15"
+eval_run_provenance = [
+  "results/wsi_eaf/evaluation/wsi_eval_downstream_conch15_titan_pilot/src00_keep15/seed_42/results_tcga.csv",
+  "results/wsi_eaf/evaluation/wsi_eval_downstream_conch15_titan_pilot/src00_keep15/seed_42/results_cptac.csv",
+]
+# Pre-downstream HISTAI validation (distill_wsi_titan.py's own checkpoint-selection
+# metric: lowest val_loss on the frozen HISTAI val split -- split_seed=17, 823 val
+# slides, identical for src00/src01). Source: results/wsi_eaf/distillation/
+# wsi_joint_source_keep_conch15_titan/src00_keep15/seed_42/{summary.json,run.json}.
+histai_val_best_epoch = 9
+histai_val_slides = 823
+histai_val_loss = 0.027055095534382404
+histai_val_cosine = 0.026984808656453797
+histai_val_mse = 7.027297074234841e-05
+histai_val_pairwise = 5.562134530680437e-08
+notes = "CANDIDATE. WSI-EAF distillation was trained exclusively against tile embeddings from its paired EAF tile encoder (src02_keep15) -- see wsi_eaf_checkpoint's own run.json config.tile_input_root. At eval time this representation is always EE (EAF tile -> EAF WSI); FE for this candidate is a distribution shift, not a supported primary condition. Pre-downstream HISTAI val_loss is higher (worse) than src01_keep15's -- see representations.eaf_final."
+
+[representations.src01_keep15]
+condition = "EE"
+tile_backbone = "conch_v15"
+tile_source_layer = 2
+tile_keep_ratio = 0.15
+tile_eaf_experiment_id = "tile_joint_source_keep_conch15"
+tile_eaf_variant_id = "src02_keep15"
+tile_eaf_checkpoint = "checkpoints/tile_eaf/distillation/tile_joint_source_keep_conch15/src02_keep15/seed_42/best.pt"
+tile_eaf_checkpoint_sha256 = "f5144983030a28a94dc3638ad3d6096c3a97a80a7c24eaf7a2504c534065b13b"
+wsi_backbone = "titan"
+wsi_source_layer = 1
+wsi_keep_ratio = 0.15
+wsi_eaf_experiment_id = "wsi_joint_source_keep_conch15_titan"
+wsi_eaf_variant_id = "src01_keep15"
+wsi_eaf_checkpoint = "checkpoints/wsi_eaf/distillation/wsi_joint_source_keep_conch15_titan/src01_keep15/seed_42/best.pt"
+wsi_eaf_checkpoint_sha256 = "507d480e09fb97c38d71402256cb12505623b4658ec64bed8f1b4faa0414be04"
+training_dataset = "histai_core_v1"
+seed = 42
+wsi_trained_with_tile_variant_id = "src02_keep15"
+eval_run_provenance = []
+histai_val_best_epoch = 9
+histai_val_slides = 823
+histai_val_loss = 0.0196326276330438
+histai_val_cosine = 0.019567255333591056
+histai_val_mse = 5.095642030637011e-05
+histai_val_pairwise = 1.1124269061360875e-07
+notes = "CANDIDATE. Same paired-tile-encoder dependency as src00_keep15 (tile_input_root=conch_v15__pruned_src02_keep15). At eval time this representation is always EE. external_v1 downstream evaluation launched 2026-09-25, in progress (not used for selection below). Pre-downstream HISTAI val_loss is lower (better) than src00_keep15's on every sub-metric (loss/cosine/mse/pairwise) -- see representations.eaf_final."
+
+# eaf_final -- resolved 2026-09-25 using ONLY the pre-downstream HISTAI
+# validation metric that distill_wsi_titan.py itself already uses for
+# checkpoint selection (val_loss = cosine_weight*cosine + mse_weight*mse +
+# pairwise_weight*pairwise against the frozen full-TITAN teacher embedding,
+# split_seed=17, 823 held-out HISTAI val slides -- identical protocol/split
+# for both candidates, 10/10 epochs completed, no early stopping either run).
+# No TCGA/CPTAC/PathoBench/THUNDER/HEST result was read to make this decision
+# (see docs/wsi_evaluation.md Section 9/13 and PHASE_1.5 final report).
+[representations.eaf_final]
+condition = "EE"
+alias_of = "src01_keep15"
+selection_criterion = "lowest pre-downstream HISTAI val_loss (distill_wsi_titan.py's own best.pt checkpoint-selection metric), identical split/protocol across candidates"
+selection_value = 0.0196326276330438
+competing_candidates = ["src00_keep15 (val_loss=0.027055095534382404)", "src01_keep15 (val_loss=0.0196326276330438)"]
+selection_provenance = "results/wsi_eaf/distillation/wsi_joint_source_keep_conch15_titan/src00_keep15/seed_42/summary.json; results/wsi_eaf/distillation/wsi_joint_source_keep_conch15_titan/src01_keep15/seed_42/summary.json"
+downstream_results_used = false
+notes = "Selection uses ONLY HISTAI validation-split distillation loss recorded at training time. external_v1/pathobench_core_v1 results (if any exist on disk) were not read for this decision."

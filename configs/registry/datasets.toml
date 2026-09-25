@@ -1,0 +1,310 @@
+version = 1
+# Canonical dataset registry -- Phase 1 (see docs/wsi_evaluation.md).
+#
+# This file declares WHERE datasets live and WHAT they are; it does not
+# reorganize or move anything. `raw_path` is relative to $EAF_WSI_ROOT.
+# `cache_key`/`cache_cohort` document how the *existing* tile/WSI cache trees
+# are keyed on disk today (`caches/{tile_eaf,wsi_eaf}/<cache_key>/...`, with
+# `<cache_cohort>` as the per-cohort subdirectory where one cache_key is
+# shared across several cohorts, e.g. tcga_v1 covers all TCGA-* cohorts).
+#
+# availability: "available" (raw slides on disk) | "partial" | "unavailable"
+
+[datasets.histai_core_v1]
+source_family = "histai"
+role = "pretraining"
+raw_path = "datasets/pretraining/histai_eaf_wsi_v1"
+raw_format = "svs_multi_source"
+cancer_type = "multi_organ"
+availability = "available"
+cache_key = "histai_core_v1"
+notes = "Canonical EAF pretraining corpus (HISTAI+GTEx+HEST); permanently excludes TCGA. See eaf-training-corpus-policy."
+
+# ---- TCGA (external_v1 train cohort) ----------------------------------
+
+[datasets.tcga_brca]
+source_family = "tcga"
+role = "downstream"
+raw_path = "sources/gdc/tcga/TCGA-BRCA"
+raw_format = "svs"
+cancer_type = "BRCA"
+availability = "available"
+cache_key = "tcga_v1"
+cache_cohort = "TCGA-BRCA"
+labels_path = "datasets/downstream/wsi_level/TCGA-BRCA/labels"
+
+[datasets.tcga_coad]
+source_family = "tcga"
+role = "downstream"
+raw_path = "sources/gdc/tcga/TCGA-COAD"
+raw_format = "svs"
+cancer_type = "COAD"
+availability = "available"
+cache_key = "tcga_v1"
+cache_cohort = "TCGA-COAD"
+labels_path = "datasets/downstream/wsi_level/TCGA-COAD/labels"
+
+[datasets.tcga_read]
+source_family = "tcga"
+role = "downstream"
+raw_path = "sources/gdc/tcga/TCGA-READ"
+raw_format = "svs"
+cancer_type = "READ"
+availability = "available"
+cache_key = "tcga_v1"
+cache_cohort = "TCGA-READ"
+labels_path = "datasets/downstream/wsi_level/TCGA-READ/labels"
+
+[datasets.tcga_luad]
+source_family = "tcga"
+role = "downstream"
+raw_path = "sources/gdc/tcga/TCGA-LUAD"
+raw_format = "svs"
+cancer_type = "LUAD"
+availability = "available"
+cache_key = "tcga_v1"
+cache_cohort = "TCGA-LUAD"
+labels_path = "datasets/downstream/wsi_level/TCGA-LUAD/labels"
+
+[datasets.tcga_lusc]
+source_family = "tcga"
+role = "downstream"
+raw_path = "sources/gdc/tcga/TCGA-LUSC"
+raw_format = "svs"
+cancer_type = "LUSC"
+availability = "available"
+cache_key = "tcga_v1"
+cache_cohort = "TCGA-LUSC"
+labels_path = "datasets/downstream/wsi_level/TCGA-LUSC/labels"
+
+[datasets.tcga_stad]
+source_family = "tcga"
+role = "downstream"
+raw_path = "sources/gdc/tcga/TCGA-STAD"
+raw_format = "svs"
+cancer_type = "STAD"
+availability = "available"
+cache_key = "tcga_v1"
+cache_cohort = "TCGA-STAD"
+labels_path = "datasets/downstream/wsi_level/TCGA-STAD/labels"
+
+# ---- CPTAC (external_v1 test cohort) -----------------------------------
+
+[datasets.cptac_brca]
+source_family = "cptac"
+role = "downstream"
+raw_path = "sources/idc/cptac/cptac_brca/cptac_brca"
+raw_format = "dicom_sm"
+cancer_type = "BRCA"
+availability = "available"
+cache_key = "cptac_v1"
+cache_cohort = "CPTAC-BRCA"
+labels_path = "datasets/downstream/wsi_level/CPTAC-BRCA/labels"
+raw_manifest_path = "datasets/downstream/wsi_level/cptac_v1/manifests/cptac_brca_custom_list_of_wsis.csv"
+
+[datasets.cptac_coad]
+source_family = "cptac"
+role = "downstream"
+raw_path = "sources/idc/cptac/cptac_coad/cptac_coad"
+raw_format = "dicom_sm"
+cancer_type = "COAD"
+availability = "available"
+cache_key = "cptac_v1"
+cache_cohort = "CPTAC-COAD"
+labels_path = "datasets/downstream/wsi_level/CPTAC-COAD/labels"
+raw_manifest_path = "datasets/downstream/wsi_level/cptac_v1/manifests/cptac_coad_custom_list_of_wsis.csv"
+
+[datasets.cptac_lscc]
+source_family = "cptac"
+role = "downstream"
+raw_path = "sources/idc/cptac/cptac_lscc/cptac_lscc"
+raw_format = "dicom_sm"
+cancer_type = "LSCC"
+availability = "available"
+cache_key = "cptac_v1"
+cache_cohort = "CPTAC-LSCC"
+labels_path = "datasets/downstream/wsi_level/CPTAC-LSCC/labels"
+
+[datasets.cptac_luad]
+source_family = "cptac"
+role = "downstream"
+raw_path = "sources/idc/cptac/cptac_luad/cptac_luad"
+raw_format = "dicom_sm"
+cancer_type = "LUAD"
+availability = "available"
+cache_key = "cptac_v1"
+raw_manifest_path = "datasets/downstream/wsi_level/cptac_v1/manifests/cptac_luad_custom_list_of_wsis.csv"
+cache_cohort = "CPTAC-LUAD"
+labels_path = "datasets/downstream/wsi_level/CPTAC-LUAD/labels"
+
+# ---- CPTAC extended DICOM cohorts (future / not core_v1) ---------------
+
+[datasets.cptac_ccrcc]
+source_family = "cptac"
+role = "downstream"
+raw_path = "datasets/downstream/wsi_level/cptac_v1_ext/raw/cptac_ccrcc"
+raw_format = "dicom_sm"
+cancer_type = "CCRCC"
+availability = "partial"
+notes = "Slide-level mapping unresolved (case-level structure plausible, not validated). Not part of pathobench_core_v1."
+
+[datasets.cptac_gbm]
+source_family = "cptac"
+role = "downstream"
+raw_path = "datasets/downstream/wsi_level/cptac_v1_ext/raw/cptac_gbm"
+raw_format = "dicom_sm"
+cancer_type = "GBM"
+availability = "partial"
+notes = "Slide-level mapping unresolved. Not part of pathobench_core_v1."
+
+[datasets.cptac_hnsc]
+source_family = "cptac"
+role = "downstream"
+raw_path = "datasets/downstream/wsi_level/cptac_v1_ext/raw/cptac_hnscc"
+raw_format = "dicom_sm"
+cancer_type = "HNSC"
+availability = "partial"
+notes = "Slide-level mapping unresolved. Not part of pathobench_core_v1."
+
+[datasets.cptac_ov]
+source_family = "cptac"
+role = "downstream"
+raw_path = "datasets/downstream/wsi_level/cptac_v1_ext/raw/cptac_ov"
+raw_format = "dicom_sm"
+cancer_type = "OV"
+availability = "partial"
+notes = "Slide-level mapping unresolved. Not part of pathobench_core_v1."
+
+[datasets.cptac_pda]
+source_family = "cptac"
+role = "downstream"
+raw_path = "datasets/downstream/wsi_level/cptac_v1_ext/raw/cptac_pda"
+raw_format = "dicom_sm"
+cancer_type = "PDA"
+availability = "partial"
+notes = "Slide-level mapping unresolved. Not part of pathobench_core_v1."
+
+[datasets.cptac_ucec]
+source_family = "cptac"
+role = "downstream"
+raw_path = "datasets/downstream/wsi_level/cptac_v1_ext/raw/cptac_ucec"
+raw_format = "dicom_sm"
+cancer_type = "UCEC"
+availability = "partial"
+notes = "Slide-level mapping unresolved. Not part of pathobench_core_v1."
+
+# ---- PathoBench core_v1 datasets ---------------------------------------
+
+[datasets.bracs]
+source_family = "bracs"
+role = "downstream"
+raw_path = "datasets/downstream/wsi_level/bracs_v1/histoimage.na.icar.cnr.it/BRACS_WSI"
+raw_format = "svs"
+cancer_type = "breast"
+availability = "available"
+cache_key = "bracs_v1"
+pathobench_dataset_key = "bracs"
+patient_metadata_path = "datasets/downstream/wsi_level/bracs_v1/histoimage.na.icar.cnr.it/BRACS.xlsx"
+notes = "547/547 raw WSI matched against PathoBench slidelevel_coarse/fine splits. No known format blocker. Patient mapping resolved from the official BRACS.xlsx (WSI_Information sheet), not the raw filename -- see src/wsi_pipeline/bracs_metadata.py; verified 547/547 slide match + 189 unique patients against the official split, Phase 2B Section 5."
+
+[datasets.mut_het_rcc]
+source_family = "mut_het_rcc"
+role = "downstream"
+raw_path = "datasets/downstream/wsi_level/mut_het_rcc_v1/wsi"
+raw_format = "svs"
+cancer_type = "RCC"
+availability = "available"
+cache_key = "mut_het_rcc_v1"
+pathobench_dataset_key = "mut-het-rcc"
+notes = "1291/1291 raw WSI matched against BAP1/PBRM1/SETD2 mutation splits. No known format blocker."
+
+[datasets.ucla_lung]
+source_family = "ucla_lung"
+role = "downstream"
+raw_path = "datasets/downstream/wsi_level/ucla_lung_v1/wsi"
+raw_format = "ndpi"
+cancer_type = "lung"
+availability = "available"
+cache_key = "ucla_lung_v1"
+pathobench_dataset_key = "ucla_lung"
+notes = "112/112 raw WSI matched against progression_regression split. No known format blocker."
+
+[datasets.valentino]
+source_family = "valentino"
+role = "downstream"
+raw_path = "datasets/downstream/wsi_level/valentino_v1/wsi/VALENTINO"
+raw_format = "tif"
+cancer_type = "CRC"
+availability = "available"
+cache_key = "valentino_v1"
+pathobench_dataset_key = "crc_outcomes"
+notes = "VALENTINO .tif subset: valentino_msi 136/136, valentino_molecular_subtype 96/96, OS_VALENTINO 170/170, PFS_VALENTINO 170/170 matched. No known format blocker."
+
+[datasets.valentino_braf_missoni]
+source_family = "valentino"
+role = "downstream"
+raw_path = "datasets/downstream/wsi_level/valentino_v1/wsi"
+raw_format = "czi"
+cancer_type = "CRC"
+availability = "partial"
+notes = "BRAF/ and MISSONI/ subsets are .czi; no CZI reader in this repo yet. Do not mark READY. Not part of pathobench_core_v1."
+
+# ---- Extended / future benchmark datasets (not core_v1) ----------------
+
+[datasets.surgen_sr386]
+source_family = "surgen"
+role = "downstream"
+raw_path = "datasets/downstream/wsi_level/surgen_v1/wsi/SR386_WSIs"
+raw_format = "czi"
+cancer_type = "breast"
+availability = "partial"
+pathobench_dataset_key = "sr386_"
+notes = "PathoBench mapping verified; raw .czi, no current repo CZI reader. Do not mark READY."
+
+[datasets.dhmc_luad]
+source_family = "dhmc"
+role = "downstream"
+raw_path = "datasets/downstream/wsi_level/dhmc_luad_v1"
+raw_format = "archive_zip"
+cancer_type = "LUAD"
+availability = "partial"
+pathobench_dataset_key = "dhmc_luad"
+notes = "Archive currently zipped; mapping incomplete. Do not mark READY."
+
+[datasets.dhmc_ccrcc]
+source_family = "dhmc"
+role = "downstream"
+raw_path = "datasets/downstream/wsi_level/dhmc_ccrcc_v1"
+raw_format = "archive_zip"
+cancer_type = "CCRCC"
+availability = "partial"
+pathobench_dataset_key = "cptac_ccrcc_dhmc"
+notes = "Archive currently zipped; mapping incomplete. Do not mark READY."
+
+[datasets.panda]
+source_family = "panda"
+role = "downstream"
+raw_path = "datasets/downstream/wsi_level/panda_v1/wsi"
+raw_format = "tiff"
+cancer_type = "prostate"
+availability = "partial"
+pathobench_dataset_key = "panda"
+notes = "Only ~1827/9555 PathoBench-labeled slides available locally as of the last audit; download in progress. Not part of pathobench_core_v1."
+
+[datasets.multiscanner]
+source_family = "multiscanner"
+role = "downstream"
+raw_path = "datasets/downstream/wsi_level/multiscanner_v1"
+raw_format = "unspecified"
+cancer_type = "multi"
+availability = "partial"
+notes = "Non-PathoBench. Not part of pathobench_core_v1."
+
+[datasets.comet]
+source_family = "comet"
+role = "downstream"
+raw_path = "datasets/downstream/wsi_level/comet_v1"
+raw_format = "unspecified"
+cancer_type = "multi"
+availability = "partial"
+notes = "Non-PathoBench. Not part of pathobench_core_v1."

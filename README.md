@@ -67,6 +67,14 @@ scripts/evaluation/evaluate_wsi_downstream.py
 
 Read `docs/pipeline.md` for the exact cache contracts and launch order, and `docs/experiments.md` for experiment naming, storage and provenance.
 
+For WSI-level *downstream benchmark* definitions (which datasets/tasks form `external_v1`/`pathobench_core_v1`, FF/EF/EE/FE representation semantics, `eaf_final` selection rule, readiness auditing), read `docs/wsi_evaluation.md` -- the canonical WSI evaluation document. `scripts/evaluation/evaluate_wsi_downstream.py` remains the underlying evaluator; `scripts/evaluation/audit_wsi_readiness.py` and `scripts/evaluation/run_benchmark.py` are the registry-driven entry points on top of it.
+
+For the full inventory of every locally available WSI dataset (core, extended,
+and auxiliary -- readiness, raw<->PathoBench mapping status, blockers, and
+next actions), read [`docs/wsi_dataset_catalog.md`](docs/wsi_dataset_catalog.md).
+It is the source of truth for dataset availability/expansion status;
+`docs/wsi_evaluation.md` does not duplicate it.
+
 External spatial-transcriptomics evaluation of immune/stromal niche preservation
 is documented in [docs/spatial_biology.md](docs/spatial_biology.md). It compares
 frozen full/EAF embeddings, other foundation models and imported ST predictions;

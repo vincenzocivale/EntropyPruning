@@ -168,7 +168,10 @@ python scripts/evaluation/evaluate_tile_thunder.py \
   --pruned-checkpoint <distilled_tile.pt>
 ```
 
-WSI level / public TCGA/CPTAC downstream tasks:
+WSI level / public TCGA/CPTAC downstream tasks: for the canonical frozen
+benchmark definitions (`external_v1`/`pathobench_core_v1`), representation
+semantics, and readiness auditing on top of the command below, see
+`docs/wsi_evaluation.md`.
 
 ```bash
 python scripts/evaluation/evaluate_wsi_downstream.py \

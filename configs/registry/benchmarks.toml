@@ -1,0 +1,49 @@
+version = 1
+# Frozen benchmark manifests -- Phase 1 (see docs/wsi_evaluation.md).
+#
+# A benchmark manifest is an IMMUTABLE scientific protocol definition: a
+# named, versioned list of task_ids (defined in tasks.toml). Changing task
+# membership after results have been inspected for a version is forbidden --
+# create a new version (external_v2, pathobench_core_v2, ...) instead of
+# editing one in place. See src/wsi_pipeline/metadata_registry.py for the
+# validation this file is checked against (referenced tasks exist, task
+# types are valid, required datasets exist, survival tasks define
+# event/time fields, external tasks have disjoint train/test cohorts).
+
+[benchmarks.external_v1]
+family = "external"
+status = "frozen"
+description = "EAGLE-style external generalization: train a downstream model on TCGA only, evaluate once on an independent CPTAC cohort. See evaluate_fig2_protocol() in scripts/evaluation/evaluate_wsi_downstream.py."
+frozen_at = "2026-09-25"
+tasks = [
+  "external_tcga_cptac_brca_pik3ca",
+  "external_tcga_cptac_crc_kras",
+  "external_tcga_cptac_crc_msi",
+  "external_tcga_cptac_luad_egfr",
+  "external_tcga_cptac_luad_stk11",
+  "external_tcga_cptac_luad_tp53",
+]
+
+[benchmarks.pathobench_core_v1]
+family = "pathobench"
+status = "frozen"
+description = "Initial frozen PathoBench task list, selected before any downstream EAF result was inspected. Uses official PathoBench local split definitions exclusively; task membership must not be adjusted based on observed performance."
+frozen_at = "2026-09-25"
+tasks = [
+  "pathobench_bracs_coarse",
+  "pathobench_mut_het_rcc_pbrm1",
+  "pathobench_ucla_lung_progression",
+  "pathobench_valentino_msi",
+  "pathobench_valentino_os",
+]
+
+# Not yet defined (future versions, not silently added to *_v1):
+#   external_v2        -- would add Valentino MSI once its representation
+#                          pipeline is ready (currently under pathobench_core_v1
+#                          as an internal PathoBench task, not an external
+#                          TCGA-train/CPTAC-test task).
+#   pathobench_core_v2  -- would extend coverage to SURGEN/SR386, CPTAC
+#                          extended DICOM cohorts, DHMC LUAD/CCRCC, PANDA,
+#                          multiscanner, COMET, Valentino BRAF/MISSONI once
+#                          each dataset's format/label blocker (see
+#                          datasets.toml notes) is resolved.
