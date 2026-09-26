@@ -116,6 +116,105 @@ def paired_delta_metric(
 
 
 @dataclass(frozen=True)
+class SlidePrediction:
+    """One slide-level evaluation row for the patient-clustered bootstrap.
+    Distinct from `PairedPrediction`: multiple `SlidePrediction`s may share
+    the same `patient_id` (a patient with several evaluation slides), and the
+    metric is always computed over these slide-level rows directly -- never
+    aggregated/averaged per patient first."""
+
+    slide_id: str
+    patient_id: str
+    y_true: int
+    y_score_a: float
+    y_score_b: float
+
+
+@dataclass(frozen=True)
+class ClusteredDeltaResult:
+    metric: str
+    value_a: float
+    value_b: float
+    delta: float
+    ci_low: float
+    ci_high: float
+    n_valid: int
+    n_skipped: int
+    unit: str = "patient_clustered_slide_level"
+
+
+def paired_delta_metric_patient_clustered(
+    predictions: list[SlidePrediction], *, metric: str = "auroc", n_bootstrap: int = 2000, seed: int = 42,
+) -> ClusteredDeltaResult:
+    """Patient-CLUSTERED bootstrap over slide-level rows: the resampling unit
+    is the patient_id (sampled with replacement, n_bootstrap times, seed=42
+    by default), but every replicate's AUROC/AUPRC is computed over the
+    resulting slide-level y_true/y_score rows exactly as the original
+    (non-bootstrapped) evaluator computed them -- when a patient is drawn,
+    ALL of that patient's evaluation slides are included, with their
+    slide-level y_true/y_score values unchanged (no per-patient averaging).
+
+    Point estimates (value_a, value_b, delta) are computed once from the
+    ORIGINAL, non-resampled slide-level data -- never the bootstrap mean.
+    A replicate whose resampled row set contains only one y_true class is
+    skipped (not fabricated) and counted in `n_skipped`.
+
+    This is a new function, not a change to `paired_delta_metric` above:
+    that function's contract (one row per patient, patient IS the
+    observation) is left untouched for any existing caller."""
+    if metric not in ("auroc", "auprc"):
+        raise ValueError(f"unsupported metric={metric!r}")
+    fn = _auroc if metric == "auroc" else _auprc
+
+    if not predictions:
+        raise PairedComparisonError("paired_delta_metric_patient_clustered requires at least one prediction row")
+    for p in predictions:
+        if not p.patient_id:
+            raise PairedComparisonError(f"missing patient_id for slide_id={p.slide_id!r}; patient-clustered bootstrap requires patient_id on every row")
+        if any(not np.isfinite(v) for v in (p.y_score_a, p.y_score_b)):
+            raise PairedComparisonError(f"non-finite y_score for slide_id={p.slide_id!r}")
+
+    y_true = np.array([p.y_true for p in predictions])
+    if len(set(y_true.tolist())) < 2:
+        raise PairedComparisonError("paired delta requires both classes present in y_true (original data)")
+    score_a = np.array([p.y_score_a for p in predictions])
+    score_b = np.array([p.y_score_b for p in predictions])
+
+    value_a = fn(y_true, score_a)
+    value_b = fn(y_true, score_b)
+    delta = value_b - value_a
+
+    # Group row indices by patient so a drawn patient contributes every one
+    # of their slide-level rows.
+    patient_to_indices: dict[str, list[int]] = {}
+    for idx, p in enumerate(predictions):
+        patient_to_indices.setdefault(p.patient_id, []).append(idx)
+    patient_ids = sorted(patient_to_indices)
+
+    rng = np.random.default_rng(seed)
+    deltas: list[float] = []
+    n_skipped = 0
+    for _ in range(n_bootstrap):
+        drawn_patients = rng.choice(patient_ids, size=len(patient_ids), replace=True)
+        idx = np.concatenate([patient_to_indices[pid] for pid in drawn_patients])
+        yt = y_true[idx]
+        if len(set(yt.tolist())) < 2:
+            n_skipped += 1
+            continue
+        deltas.append(float(fn(yt, score_b[idx]) - fn(yt, score_a[idx])))
+
+    if deltas:
+        ci_low, ci_high = (float(v) for v in np.percentile(deltas, [2.5, 97.5]))
+    else:
+        ci_low, ci_high = float("nan"), float("nan")
+
+    return ClusteredDeltaResult(
+        metric=metric, value_a=value_a, value_b=value_b, delta=delta,
+        ci_low=ci_low, ci_high=ci_high, n_valid=len(deltas), n_skipped=n_skipped,
+    )
+
+
+@dataclass(frozen=True)
 class PairedSurvivalPrediction:
     patient_id: str
     event: int
