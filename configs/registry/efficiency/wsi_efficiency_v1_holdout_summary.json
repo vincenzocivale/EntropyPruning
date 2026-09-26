@@ -1,0 +1,27 @@
+{
+  "cohorts": [
+    "HISTAI-breast",
+    "HISTAI-colorectal-b1",
+    "HISTAI-colorectal-b2",
+    "HISTAI-gastrointestinal"
+  ],
+  "manifest_path": "/data2/home/vcivale/projects/imaging/EAF/configs/registry/efficiency/wsi_efficiency_v1_holdout.csv",
+  "manifest_sha256": "3dddfb0b41d142b18c13b14c7035501027a1e02d6924d2354c59ad1b5104f9a4",
+  "n_eligible_pool": 1216,
+  "n_slides": 32,
+  "n_test_split_pool": 184,
+  "n_tiles_max": 11760,
+  "n_tiles_median": 989.5,
+  "n_tiles_min": 155,
+  "per_quartile": 8,
+  "quartile_counts": {
+    "Q1_small": 8,
+    "Q2_medium": 8,
+    "Q3_large": 8,
+    "Q4_very_large": 8
+  },
+  "selection_seed": 2026,
+  "split_seed": 17,
+  "train_fraction": 0.7,
+  "validation_fraction": 0.15
+}

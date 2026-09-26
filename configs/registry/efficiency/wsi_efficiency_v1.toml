@@ -1,0 +1,70 @@
+version = 1
+# wsi_efficiency_v1 -- compute-efficiency benchmark registry entry.
+#
+# Structurally SEPARATE from external_v1 (configs/registry/benchmarks.toml)
+# and from results/wsi_evaluation/: this file, its holdout manifest, and its
+# output tree (results/efficiency/wsi_efficiency_v1/, under $EAF_WSI_ROOT) do
+# not reuse or reference external_v1's namespace/registry entries. It reuses
+# representation_ids as identifiers only (full_tile__full_wsi, eaf_final),
+# matching the vocabulary already established in representations.toml, but
+# resolves its own checkpoint/config bindings independently
+# (src/wsi_pipeline/efficiency.py::resolve_representation_arm) rather than
+# reading representations.toml at runtime.
+#
+# Purpose: measure compute cost (latency, peak memory, token retention, and
+# FLOPs/MACs where supported) of exactly 3 representation arms on a FIXED,
+# UNLABELED HISTAI holdout -- never on TCGA/CPTAC/PathoBench. Selection of the
+# holdout is purely about N_tiles distribution/availability, never downstream
+# performance.
+
+[benchmark]
+benchmark_id = "wsi_efficiency_v1"
+family = "efficiency"
+status = "draft"  # becomes "frozen" once the real (non-dry-run) benchmark executes
+description = "Compute-efficiency comparison of FF / EF / EE representation pipelines on a fixed unlabeled HISTAI holdout."
+holdout_manifest = "configs/registry/efficiency/wsi_efficiency_v1_holdout.csv"
+holdout_manifest_sha256_file = "configs/registry/efficiency/wsi_efficiency_v1_holdout.sha256"
+output_root = "results/efficiency/wsi_efficiency_v1"  # relative to $EAF_WSI_ROOT
+
+[[benchmark.representations]]
+representation_id = "full_tile__full_wsi"
+condition = "FF"
+tile_backbone = "conch_v15"
+wsi_backbone = "titan"
+tile_retention_fixed = 1.0
+wsi_retention_fixed = 1.0
+notes = "Frozen baseline, no pruning at either stage."
+
+[[benchmark.representations]]
+representation_id = "tile_eaf__full_wsi"
+condition = "EF"
+tile_backbone = "conch_v15"
+wsi_backbone = "titan"
+tile_eaf_variant_id = "src02_keep15"
+tile_eaf_checkpoint = "checkpoints/frozen/conch15_titan/tile_eaf/src02_keep15/best.pt"
+tile_eaf_checkpoint_sha256 = "f5144983030a28a94dc3638ad3d6096c3a97a80a7c24eaf7a2504c534065b13b"
+tile_retention_fixed = false  # measured at runtime, do not hardcode 0.15
+wsi_retention_fixed = 1.0
+notes = "NEW hybrid: pruned Tile-EAF embeddings fed into the unmodified full-TITAN code path (scripts/features/cache_wsi_teacher.py already reads any 768-d tile-embedding cache regardless of source; verified real, not hypothetical). TITAN itself performs no additional pruning."
+
+[[benchmark.representations]]
+representation_id = "eaf_final"
+condition = "EE"
+tile_backbone = "conch_v15"
+wsi_backbone = "titan"
+tile_eaf_variant_id = "src02_keep15"
+tile_eaf_checkpoint = "checkpoints/frozen/conch15_titan/tile_eaf/src02_keep15/best.pt"
+tile_eaf_checkpoint_sha256 = "f5144983030a28a94dc3638ad3d6096c3a97a80a7c24eaf7a2504c534065b13b"
+wsi_eaf_variant_id = "src01_keep15"
+wsi_eaf_checkpoint = "checkpoints/frozen/conch15_titan/wsi_eaf/src01_keep15/best.pt"
+wsi_eaf_checkpoint_sha256 = "507d480e09fb97c38d71402256cb12505623b4658ec64bed8f1b4faa0414be04"
+tile_retention_fixed = false
+wsi_retention_fixed = false
+notes = "eaf_final: both stages pruned/distilled, both retentions measured live. src00_keep15 (WSI-EAF) is a rejected candidate and must never be substituted here."
+
+[measurement]
+warmup_runs = 2
+measured_runs = 5
+memory_protocol = "weights_preloaded_forward_only"
+primary_statistic = "median"
+dispersion_statistic = "iqr_p25_p75"
