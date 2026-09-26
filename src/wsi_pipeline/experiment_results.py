@@ -39,7 +39,7 @@ def publish_run_summary(*, run: ExperimentRun, args: Any, summary: dict[str, Any
         tmp.replace(history_path)
         artifacts["history"] = str(history_path)
 
-    for key in ("checkpoint", "output_csv", "profile_json"):
+    for key in ("checkpoint", "output_csv", "profile_json", "predictions"):
         value = payload.get(key) or config.get(key)
         if value:
             artifacts[key] = str(value)

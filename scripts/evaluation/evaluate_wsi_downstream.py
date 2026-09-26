@@ -332,6 +332,7 @@ def _strict_linear_probe_classifier(seed: int):
 
 def evaluate_train_test(
     X_train: np.ndarray, y_train_labels: np.ndarray, X_test: np.ndarray, y_test_labels: np.ndarray, *, seed: int = 42,
+    test_slide_ids: np.ndarray | None = None, test_patient_ids: np.ndarray | None = None,
 ) -> dict:
     """Fit once on `train`, evaluate once on disjoint `test` -- no CV, no shared
     patients possible since train/test come from different cohorts. This is
@@ -339,7 +340,7 @@ def evaluate_train_test(
     frozen embedding -> train-only StandardScaler -> LogisticRegression ->
     frozen classifier scored on CPTAC. CPTAC never influences scaler fit,
     classifier fit, or hyperparameters."""
-    from sklearn.metrics import accuracy_score, f1_score, roc_auc_score
+    from sklearn.metrics import accuracy_score, average_precision_score, f1_score, roc_auc_score
     from sklearn.preprocessing import LabelEncoder, StandardScaler
 
     encoder = LabelEncoder()
@@ -366,8 +367,22 @@ def evaluate_train_test(
         "f1_macro": float(f1_score(y_test, preds, average="macro")),
     }
     if n_classes == 2:
-        proba = clf.predict_proba(X_test_s)[:, 1]
+        proba = clf.predict_proba(X_test_s)[:, 1]  # same positive-class column (index 1) used for auroc and auprc
         result["auroc"] = float(roc_auc_score(y_test, proba))
+        result["auprc"] = float(average_precision_score(y_test, proba))
+        if test_slide_ids is not None:
+            # y_score is the exact `proba` column that fed roc_auc_score/average_precision_score
+            # above -- the canonical per-sample score persisted for this evaluator.
+            slide_labels = encoder.inverse_transform(y_test)
+            preds_labels = encoder.inverse_transform(preds)
+            patient_ids = test_patient_ids if test_patient_ids is not None else test_slide_ids
+            result["predictions"] = [
+                {
+                    "slide_id": str(sid), "patient_id": str(pid), "y_true": str(yt),
+                    "y_score": float(sc), "y_pred": str(yp),
+                }
+                for sid, pid, yt, sc, yp in zip(test_slide_ids, patient_ids, slide_labels, proba, preds_labels)
+            ]
     return result
 
 
@@ -452,6 +467,7 @@ def evaluate_fig2_protocol(
     X_train_pool: np.ndarray, y_train_labels: np.ndarray, groups_train: np.ndarray,
     X_test: np.ndarray, y_test_labels: np.ndarray,
     *, device: torch.device, folds: int = 5, seed: int = 42,
+    test_slide_ids: np.ndarray | None = None, test_patient_ids: np.ndarray | None = None,
 ) -> dict:
     """EAGLE's main-benchmark (Fig. 1-5) protocol: 5-fold split of the train
     pool (80% train / 20% validation per fold, grouped by patient), one MLP
@@ -459,7 +475,7 @@ def evaluate_fig2_protocol(
     never-trained-on) external test set once; per-slide test probabilities
     are averaged across the 5 fold-models (ensemble) before computing metrics
     -- not 5 separate AUROCs averaged, one AUROC of the averaged scores."""
-    from sklearn.metrics import accuracy_score, f1_score, roc_auc_score
+    from sklearn.metrics import accuracy_score, average_precision_score, f1_score, roc_auc_score
     from sklearn.preprocessing import LabelEncoder, StandardScaler
 
     encoder = LabelEncoder()
@@ -506,12 +522,28 @@ def evaluate_fig2_protocol(
         "f1_macro": float(f1_score(y_test, preds, average="macro")),
     }
     if n_classes == 2:
+        # test_proba[:, 1] is the FINAL ensemble probability (test_proba_sum
+        # averaged over n_fold_models fold-models above) -- the same column
+        # feeding both auroc/auprc here and the persisted y_score below; never
+        # one arbitrary fold's own prediction.
         result["auroc"] = float(roc_auc_score(y_test, test_proba[:, 1]))
+        result["auprc"] = float(average_precision_score(y_test, test_proba[:, 1]))
+        if test_slide_ids is not None:
+            slide_labels = encoder.inverse_transform(y_test)
+            preds_labels = encoder.inverse_transform(preds)
+            patient_ids = test_patient_ids if test_patient_ids is not None else test_slide_ids
+            result["predictions"] = [
+                {
+                    "slide_id": str(sid), "patient_id": str(pid), "y_true": str(yt),
+                    "y_score": float(sc), "y_pred": str(yp),
+                }
+                for sid, pid, yt, sc, yp in zip(test_slide_ids, patient_ids, slide_labels, test_proba[:, 1], preds_labels)
+            ]
     return result
 
 
 def evaluate_linear_probe(X: np.ndarray, y_labels: np.ndarray, groups: np.ndarray, *, folds: int, seed: int) -> dict:
-    from sklearn.metrics import accuracy_score, f1_score, roc_auc_score
+    from sklearn.metrics import accuracy_score, average_precision_score, f1_score, roc_auc_score
     from sklearn.preprocessing import LabelEncoder, StandardScaler
 
     encoder = LabelEncoder()
@@ -521,7 +553,7 @@ def evaluate_linear_probe(X: np.ndarray, y_labels: np.ndarray, groups: np.ndarra
     if usable_folds < 2:
         return {"status": "skipped", "reason": "smallest class has fewer than 2 patient groups"}
 
-    accuracies, f1_macros, aurocs = [], [], []
+    accuracies, f1_macros, aurocs, auprcs = [], [], [], []
     for train_idx, test_idx in splits:
         if len(np.unique(y[train_idx])) < 2 or len(np.unique(y[test_idx])) < 2:
             return {"status": "skipped", "reason": "a patient-disjoint fold lacks one class"}
@@ -533,9 +565,10 @@ def evaluate_linear_probe(X: np.ndarray, y_labels: np.ndarray, groups: np.ndarra
         accuracies.append(accuracy_score(y[test_idx], preds))
         f1_macros.append(f1_score(y[test_idx], preds, average="macro"))
         if n_classes == 2:
-            proba = clf.predict_proba(X_test)[:, 1]
+            proba = clf.predict_proba(X_test)[:, 1]  # same column feeds auroc and auprc
             if len(np.unique(y[test_idx])) == 2:
                 aurocs.append(roc_auc_score(y[test_idx], proba))
+                auprcs.append(average_precision_score(y[test_idx], proba))
     result = {
         "status": "ok",
         "evaluator": EVALUATOR_STRICT_LINEAR_PROBE,
@@ -551,10 +584,12 @@ def evaluate_linear_probe(X: np.ndarray, y_labels: np.ndarray, groups: np.ndarra
     }
     if aurocs:
         result["auroc"] = float(np.mean(aurocs))
+    if auprcs:
+        result["auprc"] = float(np.mean(auprcs))
     return result
 
 
-def _write_results(results: list[dict], experiment_run, args) -> Path:
+def _write_results(results: list[dict], experiment_run, args, predictions_path: Path | None = None, n_prediction_rows: int = 0) -> Path:
     output_csv = experiment_run.result_dir / "results.csv"
     if args.output_csv is not None and args.output_csv.expanduser().resolve() != output_csv.resolve():
         raise ValueError(f"--output-csv must equal canonical path: {output_csv}")
@@ -565,11 +600,56 @@ def _write_results(results: list[dict], experiment_run, args) -> Path:
         writer.writeheader()
         writer.writerows(results)
     print(f"wrote {len(results)} rows to {output_csv}")
-    publish_run_summary(
-        run=experiment_run, args=args,
-        summary={"output_csv": str(output_csv), "result_rows": len(results)},
-    )
+    summary = {"output_csv": str(output_csv), "result_rows": len(results)}
+    if predictions_path is not None:
+        summary["predictions"] = str(predictions_path)
+        summary["n_prediction_rows"] = n_prediction_rows
+    publish_run_summary(run=experiment_run, args=args, summary=summary)
     return output_csv
+
+
+PREDICTION_FIELDS = (
+    "benchmark_id", "task_id", "evaluator_id", "experiment_id", "variant_id", "representation_id",
+    "cohort", "split_or_fold", "slide_id", "patient_id", "y_true", "y_score", "y_pred",
+)
+
+
+def _write_predictions(predictions: list[dict], experiment_run) -> Path | None:
+    """Persist one per-sample prediction row per task/run/representation,
+    alongside results.csv in the same experiment_id/variant_id/seed_N
+    result_dir. Prefers parquet (pyarrow is available in this environment);
+    falls back to CSV if pyarrow/pandas cannot be imported."""
+    if not predictions:
+        return None
+    for row in predictions:
+        for field in PREDICTION_FIELDS:
+            if field not in row:
+                raise ValueError(f"prediction row missing required field {field!r}: {row}")
+        score = row["y_score"]
+        if score is None or not np.isfinite(score):
+            raise ValueError(f"prediction row has a NaN/Inf/None y_score, refusing to persist: {row}")
+
+    slide_ids_seen: set[tuple] = set()
+    for row in predictions:
+        key = (row["benchmark_id"], row["task_id"], row["evaluator_id"], row["representation_id"], row["cohort"], row["slide_id"])
+        if key in slide_ids_seen:
+            raise ValueError(f"duplicate prediction row for canonical key {key} -- duplicate slide_id within one prediction file is not expected")
+        slide_ids_seen.add(key)
+
+    try:
+        import pandas as pd
+
+        df = pd.DataFrame(predictions, columns=list(PREDICTION_FIELDS))
+        path = experiment_run.result_dir / "predictions.parquet"
+        df.to_parquet(path, index=False)
+    except ImportError:
+        path = experiment_run.result_dir / "predictions.csv"
+        with open(path, "w", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(handle, fieldnames=list(PREDICTION_FIELDS))
+            writer.writeheader()
+            writer.writerows(predictions)
+    print(f"wrote {len(predictions)} prediction rows to {path}")
+    return path
 
 
 def _collect_pooled(
@@ -604,7 +684,7 @@ def _collect_pooled(
 def run_cross_cohort(
     tasks: list[TaskSpec], *, models: list[tuple[str, object]], train_cohorts: set[str], test_cohorts: set[str],
     teacher_wsi_root: "Path | Mapping[str, Path]", tile_input_root: "Path | Mapping[str, Path] | None", device: torch.device, min_slides: int, use_wandb: bool,
-    seed: int = 42,
+    seed: int = 42, experiment_id: str = "", variant_id: str = "", predictions_sink: list[dict] | None = None,
 ) -> list[dict]:
     """EAGLE-style protocol: fit on all labeled slides pooled from `train_cohorts`,
     evaluate once on `test_cohorts` -- no k-fold, no shared patients (disjoint
@@ -635,8 +715,8 @@ def run_cross_cohort(
             X_train, y_train, _g1, _k1, n_found_tr, n_missing_tr = _collect_pooled(
                 train_tasks, cache_root=cache_root, embed_fn=embed_fn, min_slides=min_slides
             )
-            X_test, y_test, _g2, _k2, n_found_te, n_missing_te = _collect_pooled(
-                test_tasks, cache_root=cache_root, embed_fn=embed_fn, min_slides=min_slides
+            X_test, y_test, g2, k2, n_found_te, n_missing_te = _collect_pooled(
+                test_tasks, cache_root=cache_root, embed_fn=embed_fn, min_slides=min_slides, require_patient_id=True,
             )
             row = {
                 "cohort": f"{'+'.join(sorted(train_cohorts))}->{'+'.join(sorted(test_cohorts))}",
@@ -655,9 +735,25 @@ def run_cross_cohort(
                 row["reason"] = "train or test split has only 1 class"
                 print(f"[skip] {row['cohort']}/{canonical} model={model_name}: {row['reason']}")
             else:
-                metrics = evaluate_train_test(X_train, y_train, X_test, y_test, seed=seed)
+                metrics = evaluate_train_test(
+                    X_train, y_train, X_test, y_test, seed=seed, test_slide_ids=k2, test_patient_ids=g2,
+                )
+                predictions = metrics.pop("predictions", None)
                 row.update(metrics)
                 print(f"[eval] {row['cohort']}/{canonical} model={model_name}: {metrics}")
+                if predictions_sink is not None and predictions:
+                    for pred in predictions:
+                        predictions_sink.append({
+                            "benchmark_id": "external_v1",
+                            "task_id": canonical,
+                            "evaluator_id": EVALUATOR_STRICT_LINEAR_PROBE,
+                            "experiment_id": experiment_id,
+                            "variant_id": variant_id,
+                            "representation_id": model_name,
+                            "cohort": row["cohort"],
+                            "split_or_fold": "test",
+                            **pred,
+                        })
             results.append(row)
             if use_wandb:
                 import wandb
@@ -669,7 +765,7 @@ def run_cross_cohort(
 def run_fig2_protocol(
     tasks: list[TaskSpec], *, models: list[tuple[str, object]], train_cohorts: set[str], test_cohorts: set[str],
     teacher_wsi_root: "Path | Mapping[str, Path]", tile_input_root: "Path | Mapping[str, Path] | None", device: torch.device, min_slides: int, use_wandb: bool,
-    folds: int, seed: int,
+    folds: int, seed: int, experiment_id: str = "", variant_id: str = "", predictions_sink: list[dict] | None = None,
 ) -> list[dict]:
     """EAGLE's main-benchmark (Fig. 1-5) protocol: 5-fold-ensemble MLP head
     trained on `train_cohorts`, scored once on `test_cohorts`. See
@@ -701,8 +797,8 @@ def run_fig2_protocol(
                 train_tasks, cache_root=cache_root, embed_fn=embed_fn, min_slides=min_slides,
                 require_patient_id=True,  # groups_train drives patient-grouped CV splits below
             )
-            X_test, y_test, _g2, _k2, n_found_te, n_missing_te = _collect_pooled(
-                test_tasks, cache_root=cache_root, embed_fn=embed_fn, min_slides=min_slides
+            X_test, y_test, g2, k2, n_found_te, n_missing_te = _collect_pooled(
+                test_tasks, cache_root=cache_root, embed_fn=embed_fn, min_slides=min_slides, require_patient_id=True,
             )
             row = {
                 "cohort": f"{'+'.join(sorted(train_cohorts))}->{'+'.join(sorted(test_cohorts))}",
@@ -722,10 +818,25 @@ def run_fig2_protocol(
                 print(f"[skip] {row['cohort']}/{canonical} model={model_name}: {row['reason']}")
             else:
                 metrics = evaluate_fig2_protocol(
-                    X_train, y_train, groups_train, X_test, y_test, device=device, folds=folds, seed=seed
+                    X_train, y_train, groups_train, X_test, y_test, device=device, folds=folds, seed=seed,
+                    test_slide_ids=k2, test_patient_ids=g2,
                 )
+                predictions = metrics.pop("predictions", None)
                 row.update(metrics)
                 print(f"[eval] {row['cohort']}/{canonical} model={model_name}: {metrics}")
+                if predictions_sink is not None and predictions:
+                    for pred in predictions:
+                        predictions_sink.append({
+                            "benchmark_id": "external_v1",
+                            "task_id": canonical,
+                            "evaluator_id": EVALUATOR_EAGLE_FIG2_MLP,
+                            "experiment_id": experiment_id,
+                            "variant_id": variant_id,
+                            "representation_id": model_name,
+                            "cohort": row["cohort"],
+                            "split_or_fold": "test_ensemble",
+                            **pred,
+                        })
             results.append(row)
             if use_wandb:
                 import wandb
@@ -812,7 +923,8 @@ def main() -> int:
     labels_root = args.labels_root or (layout.datasets / "downstream" / "wsi_level")
     tasks = discover_tasks(labels_root)
     if args.task:
-        tasks = [task for task in tasks if task.task in args.task]
+        requested_canonical = {canonical_task_name(t) for t in args.task}
+        tasks = [task for task in tasks if canonical_task_name(task.task) in requested_canonical]
     print(f"discovered {len(tasks)} labeled task(s) under {labels_root}")
     if not tasks:
         print("nothing to evaluate -- no <cohort>/labels/*.csv found yet (expected while TCGA/CPTAC downloads are in progress)")
@@ -863,23 +975,43 @@ def main() -> int:
     if args.train_cohort or args.test_cohort:
         if not (args.train_cohort and args.test_cohort):
             raise SystemExit("--train-cohort and --test-cohort must both be given")
+        predictions: list[dict] = []
         if args.classifier == "mlp":
             results = run_fig2_protocol(
                 tasks, models=models, train_cohorts=set(args.train_cohort), test_cohorts=set(args.test_cohort),
                 teacher_wsi_root=teacher_wsi_root_resolved, tile_input_root=tile_input_root_resolved, device=device,
                 min_slides=args.min_slides, use_wandb=use_wandb, folds=args.folds, seed=args.seed,
+                experiment_id=experiment_run.experiment_id, variant_id=experiment_run.variant_id,
+                predictions_sink=predictions,
             )
         else:
             results = run_cross_cohort(
                 tasks, models=models, train_cohorts=set(args.train_cohort), test_cohorts=set(args.test_cohort),
                 teacher_wsi_root=teacher_wsi_root_resolved, tile_input_root=tile_input_root_resolved, device=device,
                 min_slides=args.min_slides, use_wandb=use_wandb, seed=args.seed,
+                experiment_id=experiment_run.experiment_id, variant_id=experiment_run.variant_id,
+                predictions_sink=predictions,
             )
-        _write_results(results, experiment_run, args)
+        predictions_path = _write_predictions(predictions, experiment_run)
+        _write_results(results, experiment_run, args, predictions_path=predictions_path, n_prediction_rows=len(predictions))
         if use_wandb:
             import wandb
 
             wandb.finish()
+        if args.task and not results:
+            # An explicitly requested --task produced zero rows (not even a
+            # "skipped" row): every candidate canonical-task/cohort pairing
+            # failed to match train+test cohorts at all (e.g. a task-name
+            # filtering bug, or --train-cohort/--test-cohort not resolving
+            # any TaskSpec). Silently exiting 0 here previously masked this
+            # -- fail loudly instead. Does not fire when results has any
+            # row (including "skipped" rows), so tasks that legitimately
+            # have too few slides still exit 0 with a recorded skip reason.
+            raise SystemExit(
+                f"--task {args.task!r} matched no evaluable train/test cohort pairing at all "
+                "(0 rows written, not even a skipped-row placeholder) -- treating this as a failure "
+                "rather than a silent no-op."
+            )
         return 0
 
     results: list[dict] = []

@@ -255,3 +255,119 @@ def test_eagle_fig2_mlp_identity_stays_distinct_from_strict_linear_probe():
     assert result["evaluator"] == EVALUATOR_EAGLE_FIG2_MLP
     assert result["evaluator"] != EVALUATOR_STRICT_LINEAR_PROBE
     assert result["aggregation_method"] == "probability_ensemble_then_metric"
+
+
+def test_strict_linear_probe_train_test_reports_auprc_matching_sklearn_same_positive_column():
+    from sklearn.metrics import average_precision_score
+
+    rng = np.random.default_rng(11)
+    X_train, y_train, _ = _make_linearly_separable(rng, n_per_class=20)
+    X_test, y_test, _ = _make_linearly_separable(np.random.default_rng(12), n_per_class=20)
+    result = evaluate_train_test(X_train, y_train, X_test, y_test, seed=1)
+    assert result["status"] == "ok"
+    assert "auprc" in result
+
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.preprocessing import LabelEncoder, StandardScaler
+
+    encoder = LabelEncoder().fit(np.concatenate([y_train, y_test]))
+    y_tr, y_te = encoder.transform(y_train), encoder.transform(y_test)
+    scaler = StandardScaler().fit(X_train)
+    clf = LogisticRegression(random_state=1, **STRICT_LINEAR_PROBE_LOGREG_KWARGS)
+    clf.fit(scaler.transform(X_train), y_tr)
+    proba = clf.predict_proba(scaler.transform(X_test))[:, 1]
+    expected_auprc = float(average_precision_score(y_te, proba))
+    expected_auroc = result["auroc"]
+    assert result["auprc"] == pytest.approx(expected_auprc)
+    # Same y_score/positive-class column drives both auroc and auprc.
+    from sklearn.metrics import roc_auc_score
+
+    assert expected_auroc == pytest.approx(float(roc_auc_score(y_te, proba)))
+
+
+def test_evaluate_linear_probe_reports_auprc_alongside_auroc():
+    rng = np.random.default_rng(13)
+    X, y, groups = _make_linearly_separable(rng, n_per_class=20)
+    result = evaluate_linear_probe(X, y, groups, folds=3, seed=2)
+    assert result["status"] == "ok"
+    assert "auprc" in result
+    assert 0.0 <= result["auprc"] <= 1.0
+
+
+# --------------------------------------------------------------------------
+# Per-sample prediction persistence (Task 2/3)
+# --------------------------------------------------------------------------
+
+
+def test_strict_linear_probe_predictions_use_same_score_as_auroc():
+    from sklearn.metrics import roc_auc_score
+
+    rng = np.random.default_rng(20)
+    X_train, y_train, _ = _make_linearly_separable(rng, n_per_class=20)
+    X_test, y_test, _ = _make_linearly_separable(np.random.default_rng(21), n_per_class=10)
+    n_test = X_test.shape[0]
+    slide_ids = np.array([f"slide_{i}" for i in range(n_test)])
+    patient_ids = np.array([f"patient_{i}" for i in range(n_test)])
+
+    result = evaluate_train_test(
+        X_train, y_train, X_test, y_test, seed=3, test_slide_ids=slide_ids, test_patient_ids=patient_ids,
+    )
+    assert result["status"] == "ok"
+    predictions = result["predictions"]
+    assert len(predictions) == n_test
+    assert {p["slide_id"] for p in predictions} == set(slide_ids.tolist())
+    y_score_by_slide = {p["slide_id"]: p["y_score"] for p in predictions}
+    y_true_by_slide = {p["slide_id"]: p["y_true"] for p in predictions}
+    # Recompute AUROC from the persisted rows and confirm it matches result["auroc"] exactly.
+    from sklearn.preprocessing import LabelEncoder
+
+    encoder = LabelEncoder().fit(y_test)
+    ordered_slides = list(y_score_by_slide)
+    y_true_numeric = encoder.transform([y_true_by_slide[s] for s in ordered_slides])
+    y_score_arr = [y_score_by_slide[s] for s in ordered_slides]
+    recomputed = float(roc_auc_score(y_true_numeric, y_score_arr))
+    assert recomputed == pytest.approx(result["auroc"])
+
+
+def test_eagle_fig2_mlp_predictions_are_the_ensemble_score_not_one_fold():
+    import torch
+    from sklearn.metrics import roc_auc_score
+
+    rng = np.random.default_rng(22)
+    X_train, y_train, groups_train = _make_linearly_separable(rng, n_per_class=15)
+    X_test, y_test, _ = _make_linearly_separable(np.random.default_rng(23), n_per_class=10)
+    n_test = X_test.shape[0]
+    slide_ids = np.array([f"slide_{i}" for i in range(n_test)])
+    patient_ids = np.array([f"patient_{i}" for i in range(n_test)])
+
+    result = evaluate_fig2_protocol(
+        X_train, y_train, groups_train, X_test, y_test, device=torch.device("cpu"), folds=3, seed=0,
+        test_slide_ids=slide_ids, test_patient_ids=patient_ids,
+    )
+    assert result["status"] == "ok"
+    predictions = result["predictions"]
+    assert len(predictions) == n_test
+
+    from sklearn.preprocessing import LabelEncoder
+
+    encoder = LabelEncoder().fit(y_test)
+    y_score_by_slide = {p["slide_id"]: p["y_score"] for p in predictions}
+    y_true_by_slide = {p["slide_id"]: p["y_true"] for p in predictions}
+    ordered_slides = list(y_score_by_slide)
+    y_true_numeric = encoder.transform([y_true_by_slide[s] for s in ordered_slides])
+    y_score_arr = [y_score_by_slide[s] for s in ordered_slides]
+    recomputed = float(roc_auc_score(y_true_numeric, y_score_arr))
+    # The persisted score must reproduce the reported (ensemble-averaged) AUROC,
+    # not any single fold-model's own prediction.
+    assert recomputed == pytest.approx(result["auroc"])
+    assert result["n_fold_models"] >= 2
+
+
+def test_predictions_absent_when_no_test_keys_given():
+    """Backward compatibility: omitting test_slide_ids must not add a
+    "predictions" key (existing callers/tests that don't pass it)."""
+    rng = np.random.default_rng(24)
+    X_train, y_train, _ = _make_linearly_separable(rng, n_per_class=10)
+    X_test, y_test, _ = _make_linearly_separable(np.random.default_rng(25), n_per_class=10)
+    result = evaluate_train_test(X_train, y_train, X_test, y_test, seed=1)
+    assert "predictions" not in result
