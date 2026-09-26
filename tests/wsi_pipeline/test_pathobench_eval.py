@@ -132,3 +132,51 @@ def test_survival_dispatch_is_not_ready_with_reason() -> None:
     assert result.status == "NOT_READY"
     assert "CoxNet" in result.reason
     assert "bucket" not in result.reason.lower() or "OS_VALENTINO" not in result.reason
+
+
+def test_fold_result_is_json_serializable_without_default_str() -> None:
+    """Regression test for the original bug: run_benchmark.py's final summary
+    print (scripts/evaluation/run_benchmark.py::main) does json.dumps(...)
+    on the pathobench dispatch outcome WITHOUT a default=str fallback, and
+    previously crashed with `TypeError: Object of type FoldResult is not
+    JSON serializable` because evaluate_pathobench_classification returned
+    raw FoldResult dataclass instances inside "fold_results". Construct a
+    FoldResult directly and confirm the dict this module now returns
+    round-trips through plain json.dumps/json.loads."""
+    import json
+
+    fold = pbe.FoldResult(
+        fold_column="fold_0", status="ok", n_train=10, n_test=5, auroc=0.75, accuracy=0.8, reason="",
+    )
+    payload = {"fold_results": [__import__("dataclasses").asdict(fold)]}
+    encoded = json.dumps(payload, indent=2)  # no default=str -- must not raise
+    decoded = json.loads(encoded)
+    assert decoded == payload
+    assert decoded["fold_results"][0]["auroc"] == 0.75
+    assert decoded["fold_results"][0]["status"] == "ok"
+
+
+def test_evaluate_pathobench_classification_result_is_json_serializable(tmp_path: Path) -> None:
+    """End-to-end: the actual dict returned by evaluate_pathobench_classification
+    (as consumed by run_benchmark.py's _execute_pathobench_task/main) must be
+    directly json.dumps-able with no default=str fallback."""
+    import json
+
+    split_path = tmp_path / "split.tsv"
+    _write_split(
+        split_path,
+        5,
+        [
+            ("case_a", "slide_a", "0", ["train", "train", "train", "train", "test"]),
+            ("case_b", "slide_b", "1", ["train", "train", "train", "train", "test"]),
+            ("case_c", "slide_c", "0", ["test", "train", "train", "train", "train"]),
+            ("case_d", "slide_d", "1", ["test", "train", "train", "train", "train"]),
+        ],
+    )
+    rng = np.random.default_rng(0)
+    embeddings = {sid: rng.normal(size=8) for sid in ("slide_a", "slide_b", "slide_c", "slide_d")}
+    result = pbe.evaluate_pathobench_classification(split_path, "TASK", embeddings)
+    encoded = json.dumps(result, indent=2)  # no default=str -- must not raise
+    decoded = json.loads(encoded)
+    assert isinstance(decoded["fold_results"], list)
+    assert all(isinstance(r, dict) for r in decoded["fold_results"])

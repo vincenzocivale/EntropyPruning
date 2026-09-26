@@ -18,7 +18,7 @@ Consumes the OFFICIAL PathoBench `k=all.tsv` fold columns exactly as encoded
 from __future__ import annotations
 
 import csv
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Literal
 
@@ -174,7 +174,13 @@ def evaluate_pathobench_classification(
         "semantics": split.semantics,
         "n_folds": len(split.fold_columns),
         "n_folds_ok": len(ok),
-        "fold_results": fold_results,
+        # FoldResult is a frozen dataclass and is not natively JSON-serializable;
+        # convert every fold result to a plain dict here (the same asdict()
+        # pattern RunProvenance.write() uses for its own dataclass) so every
+        # downstream json.dumps() call -- including run_benchmark.py's final
+        # summary print, which does not pass default=str -- can serialize this
+        # payload without relying on a blanket str() fallback.
+        "fold_results": [asdict(r) for r in fold_results],
         "mean_auroc": (sum(aurocs) / len(aurocs)) if aurocs else None,
         "mean_accuracy": (sum(accs) / len(accs)) if accs else None,
     }
