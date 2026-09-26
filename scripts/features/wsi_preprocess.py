@@ -38,6 +38,17 @@ def main() -> int:
         ),
     )
     parser.add_argument("--no-search-nested", action="store_true")
+    parser.add_argument(
+        "--clear-dead-locks",
+        action="store_true",
+        help="Pass through TRIDENT's --clear_dead_locks to release .lock files left by a crashed/killed prior run.",
+    )
+    parser.add_argument(
+        "--dead-lock-max-age-hours",
+        type=float,
+        default=None,
+        help="Passed through as TRIDENT's --dead_lock_max_age_hours (only used with --clear-dead-locks).",
+    )
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--remove-artifacts", action="store_true")
     group.add_argument("--remove-penmarks", action="store_true")
@@ -60,6 +71,8 @@ def main() -> int:
         search_nested=not args.no_search_nested,
         remove_artifacts=args.remove_artifacts,
         remove_penmarks=args.remove_penmarks,
+        clear_dead_locks=args.clear_dead_locks,
+        dead_lock_max_age_hours=args.dead_lock_max_age_hours,
     )
     run_trident_preprocessing(config, args.stages, dry_run=args.dry_run)
     return 0

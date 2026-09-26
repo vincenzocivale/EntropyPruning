@@ -18,6 +18,21 @@ HISTAI validation loss recorded by the training scripts themselves
 historical candidate (val_loss=0.0271 vs. 0.0196) and is explicitly rejected by
 `verify_eaf_final_checkpoint_hashes`.
 
+**`checkpoints/frozen/` scope note (2026-09-25):** `checkpoints/frozen/conch15_titan/`
+contains ONLY the two selected main checkpoints above (Tile-EAF `src02_keep15`,
+WSI-EAF `src01_keep15`) as symlinks with `provenance.json` sidecars -- it is not,
+and is not intended to be, the full experimental checkpoint inventory. Every
+other trained variant (e.g. tile_eaf `src00_keep10`/`src01_keep20`/`src02_keep10`/
+`src02_keep20`/`src03_keep10`/`src03_keep15`, wsi_eaf `src00_keep15`, plus assorted
+`latest.pt`/incomplete runs) remains only at its original training-run path under
+`checkpoints/{tile_eaf,wsi_eaf}/distillation/<experiment_id>/<variant_id>/seed_<n>/`.
+The full inventory, with recovered provenance (source_layer, keep_ratio, seed,
+validation metric/value, sha256, and a PRIMARY_FROZEN/ABLATION_CANDIDATE/
+TRAINING_ONLY/UNKNOWN classification per checkpoint), is cataloged in
+`configs/registry/checkpoints.toml`. That file is purely additive documentation:
+it is not read by `metadata_registry.py` and does not affect `resolve_eaf_final`
+or any evaluator.
+
 ## A. Raw datasets
 `$EAF_WSI_ROOT/datasets/downstream/wsi_level/<cache_key>/...` (or the
 dataset's declared `raw_path`). HISTAI's own raw root is separate
@@ -77,9 +92,16 @@ first; the original training-run path is retained as
 `*_checkpoint_original` metadata, not deleted.
 
 ## H. Downstream evaluation outputs
-`results/wsi_evaluation/<evaluator>/<benchmark>/<task_id>/` where
-`<evaluator>` is `strict_linear_probe` (primary) or `eagle_fig2_mlp`
-(secondary). Unchanged by this pass.
+`results/wsi_evaluation/<evaluator>/<benchmark>/<representation_id>/<task_id>/`
+where `<evaluator>` is `strict_linear_probe` (primary) or `eagle_fig2_mlp`
+(secondary), and `<representation_id>` is the stable, originally-requested
+representation id (e.g. `eaf_final` or `full_tile__full_wsi`), not an
+internally-resolved concrete checkpoint variant. This representation-level
+segment was added to fix a namespace collision where dispatching a second
+representation for the same evaluator/benchmark/task silently overwrote the
+first representation's `result.json`/`run_provenance.json`. Historical
+directories from before this fix (missing the representation segment) are
+left in place as-is; new runs always land in the new, namespaced layout.
 
 ## Notes
 - Legacy caches (TCGA/CPTAC) are resolved through the registry's existing

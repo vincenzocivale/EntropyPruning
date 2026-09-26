@@ -259,3 +259,167 @@ def test_dry_run_status_vocabulary_is_planned_or_not_ready():
     assert run_benchmark.STATUS_NOT_READY == "NOT_READY"
     assert "DISPATCH" not in run_benchmark.STATUS_PLANNED
     assert "EXECUTE" not in run_benchmark.STATUS_PLANNED
+
+
+# --------------------------------------------------------------------------
+# experiment-id/variant-id wiring: wsi_eval_downstream_conch15_titan
+# (full_baseline / eaf_final). run_benchmark.py must always pass both flags
+# to evaluate_wsi_downstream.py, identically regardless of evaluator, and
+# they must resolve through the REAL, unweakened experiment_registry.py
+# validator.
+# --------------------------------------------------------------------------
+
+from src.wsi_pipeline.experiment_registry import prepare_experiment_run  # noqa: E402
+
+
+def _make_external_task(tile_dir=None, wsi_dir=None):
+    cache_entry = {"wsi_representation_dir": str(wsi_dir) if wsi_dir else "", "tile_cache_dir": str(tile_dir) if tile_dir else ""}
+    return {
+        "task_id": "ext1", "evaluation_protocol": "eagle_fig2_external", "canonical_target": "biomarker",
+        "train_datasets": ["tcga_x"], "test_datasets": ["cptac_x"],
+        "cache_paths": {"tcga_x": cache_entry, "cptac_x": cache_entry},
+        "split_path": None,
+    }
+
+
+@pytest.mark.parametrize("evaluator", [run_benchmark.EVALUATOR_STRICT_LINEAR_PROBE, run_benchmark.EVALUATOR_EAGLE_FIG2_MLP])
+def test_external_dispatch_full_baseline_carries_experiment_and_variant_id(tmp_path, evaluator):
+    wsi_dir = tmp_path / "TCGA-X"
+    task = _make_external_task(wsi_dir=wsi_dir)
+    layout = _FakeLayout(tmp_path)
+    dispatch = run_benchmark._external_dispatch_command(layout, task, "full_tile__full_wsi", evaluator=evaluator)
+    argv = dispatch["argv"]
+    assert "--experiment-id" in argv and "wsi_eval_downstream_conch15_titan" in argv
+    idx = argv.index("--variant-id")
+    assert argv[idx + 1] == "full_baseline"
+
+
+@pytest.mark.parametrize("evaluator", [run_benchmark.EVALUATOR_STRICT_LINEAR_PROBE, run_benchmark.EVALUATOR_EAGLE_FIG2_MLP])
+def test_external_dispatch_eaf_final_carries_experiment_and_variant_id(tmp_path, evaluator):
+    tile_dir = tmp_path / "TCGA-X"
+    task = _make_external_task(tile_dir=tile_dir)
+    layout = _FakeLayout(tmp_path)
+    dispatch = run_benchmark._external_dispatch_command(
+        layout, task, "src01_keep15", evaluator=evaluator, pruned_checkpoint_path="/fake/ckpt.pt",
+    )
+    argv = dispatch["argv"]
+    assert "--experiment-id" in argv and "wsi_eval_downstream_conch15_titan" in argv
+    idx = argv.index("--variant-id")
+    assert argv[idx + 1] == "eaf_final"
+
+
+def test_full_baseline_and_eaf_final_dispatch_ids_identical_across_evaluators(tmp_path):
+    wsi_dir = tmp_path / "TCGA-X"
+    task = _make_external_task(wsi_dir=wsi_dir)
+    layout = _FakeLayout(tmp_path)
+    d1 = run_benchmark._external_dispatch_command(layout, task, "full_tile__full_wsi", evaluator=run_benchmark.EVALUATOR_STRICT_LINEAR_PROBE)
+    d2 = run_benchmark._external_dispatch_command(layout, task, "full_tile__full_wsi", evaluator=run_benchmark.EVALUATOR_EAGLE_FIG2_MLP)
+
+    def _ids(argv):
+        return argv[argv.index("--experiment-id") + 1], argv[argv.index("--variant-id") + 1]
+
+    assert _ids(d1["argv"]) == _ids(d2["argv"])
+    # only --classifier should differ
+    assert "logreg" in d1["argv"] and "mlp" in d2["argv"]
+
+
+def test_registry_resolves_full_baseline_and_eaf_final_variants_as_ready():
+    """Integration test against the real, checked-in registry file."""
+    for variant_id in ("full_baseline", "eaf_final"):
+        args = SimpleNamespace(
+            experiment_id="wsi_eval_downstream_conch15_titan", variant_id=variant_id,
+            experiment_registry=None, data_root=None, seed=42, run_name=None, output_dir=None,
+        )
+        run = prepare_experiment_run(args, family="wsi_eaf", stage="evaluation")
+        assert run.variant_id == variant_id
+        assert run.declaration["status"] == "ready"
+        assert run.variant.get("status", "ready") == "ready"
+
+
+def test_mismatched_wsi_encoder_rejected_by_real_validator():
+    args = SimpleNamespace(
+        experiment_id="wsi_eval_downstream_conch15_titan", variant_id="eaf_final",
+        experiment_registry=None, data_root=None, seed=42, run_name=None, output_dir=None,
+        wsi_encoder="titan_full",
+    )
+    with pytest.raises(ValueError):
+        prepare_experiment_run(args, family="wsi_eaf", stage="evaluation")
+
+
+def test_provenance_records_experiment_and_variant_id_separately_from_representation_id(tmp_path):
+    tile_dir = tmp_path / "caches" / "wsi_eaf" / "tcga_v1" / "conch_v15" / "TCGA-X"
+    _write_synthetic_embedding(tile_dir, "TCGA-AA-0001-01Z", np.zeros(4, dtype=np.float32))
+    layout = _FakeLayout(tmp_path)
+    task = {
+        "task_id": "ext_prov", "evaluation_protocol": "eagle_fig2_external", "canonical_target": "biomarker",
+        "cache_paths": {"tcga_x": {"wsi_representation_dir": "", "tile_cache_dir": str(tile_dir)}},
+        "split_path": None,
+    }
+    payload = {"status": "EXECUTED", "argv": []}
+    result_path = run_benchmark._write_namespaced_result(
+        layout, task, run_benchmark.EVALUATOR_STRICT_LINEAR_PROBE, payload,
+        representation_id="src01_keep15", variant_id="eaf_final",
+    )
+    provenance_path = Path(result_path).parent / "run_provenance.json"
+    assert provenance_path.exists()
+    import json as _json
+    record = _json.loads(provenance_path.read_text())
+    assert record["representation_id"] == "src01_keep15"
+    assert record["config"]["experiment_id"] == "wsi_eval_downstream_conch15_titan"
+    assert record["config"]["variant_id"] == "eaf_final"
+    # representation_id and variant_id must not be conflated as the same field
+    assert record["representation_id"] != record["config"]["variant_id"]
+
+
+def test_full_baseline_and_eaf_final_results_do_not_collide_on_disk(tmp_path):
+    """Regression test for the representation-namespace-collision bug: dispatching
+    full_tile__full_wsi (FF) and eaf_final (EE) for the SAME task/evaluator/benchmark
+    used to write to the identical result_dir (missing a representation-level path
+    segment), so the second dispatch silently overwrote the first's result.json /
+    run_provenance.json. Both must now exist simultaneously with distinct content."""
+    tile_dir = tmp_path / "caches" / "wsi_eaf" / "tcga_v1" / "conch_v15" / "TCGA-X"
+    _write_synthetic_embedding(tile_dir, "TCGA-AA-0001-01Z", np.zeros(4, dtype=np.float32))
+    layout = _FakeLayout(tmp_path)
+    task = {
+        "task_id": "ext_collision", "evaluation_protocol": "eagle_fig2_external", "canonical_target": "biomarker",
+        "cache_paths": {"tcga_x": {"wsi_representation_dir": "", "tile_cache_dir": str(tile_dir)}},
+        "split_path": None,
+    }
+
+    payload_ff = {"status": "EXECUTED", "argv": [], "marker": "FF"}
+    result_path_ff = run_benchmark._write_namespaced_result(
+        layout, task, run_benchmark.EVALUATOR_STRICT_LINEAR_PROBE, payload_ff,
+        representation_id="full_tile__full_wsi", variant_id="full_baseline",
+    )
+
+    payload_ee = {"status": "EXECUTED", "argv": [], "marker": "EE"}
+    result_path_ee = run_benchmark._write_namespaced_result(
+        layout, task, run_benchmark.EVALUATOR_STRICT_LINEAR_PROBE, payload_ee,
+        representation_id="eaf_final", variant_id="eaf_final",
+    )
+
+    assert result_path_ff != result_path_ee
+    assert Path(result_path_ff).exists()
+    assert Path(result_path_ee).exists()
+
+    import json as _json
+    ff_content = _json.loads(Path(result_path_ff).read_text())
+    ee_content = _json.loads(Path(result_path_ee).read_text())
+    assert ff_content["marker"] == "FF"
+    assert ee_content["marker"] == "EE"
+
+    ff_prov = _json.loads((Path(result_path_ff).parent / "run_provenance.json").read_text())
+    ee_prov = _json.loads((Path(result_path_ee).parent / "run_provenance.json").read_text())
+    assert ff_prov["representation_id"] == "full_tile__full_wsi"
+    assert ee_prov["representation_id"] == "eaf_final"
+
+
+def test_write_namespaced_result_requires_representation_id(tmp_path):
+    """An empty representation_id would recreate the collision bug, so it is rejected."""
+    layout = _FakeLayout(tmp_path)
+    task = {"task_id": "t", "evaluation_protocol": "eagle_fig2_external", "cache_paths": {}, "split_path": None}
+    with pytest.raises(ValueError):
+        run_benchmark._write_namespaced_result(
+            layout, task, run_benchmark.EVALUATOR_STRICT_LINEAR_PROBE, {"status": "EXECUTED", "argv": []},
+            representation_id="",
+        )

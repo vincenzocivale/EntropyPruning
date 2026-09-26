@@ -28,6 +28,8 @@ class TridentConfig:
     temp_dir: Path | None = None
     max_workers: int | None = None
     convert_numpy: bool = True
+    clear_dead_locks: bool = False
+    dead_lock_max_age_hours: float | None = None
 
 
 def _base_command(config: TridentConfig) -> list[str]:
@@ -51,6 +53,10 @@ def _base_command(config: TridentConfig) -> list[str]:
         # worker processes per slide. Cap it explicitly to stay a good
         # multi-tenant citizen.
         command += ["--max_workers", str(config.max_workers)]
+    if config.clear_dead_locks:
+        command.append("--clear_dead_locks")
+        if config.dead_lock_max_age_hours is not None:
+            command += ["--dead_lock_max_age_hours", str(config.dead_lock_max_age_hours)]
     return command
 
 

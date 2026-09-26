@@ -1,0 +1,232 @@
+version = 1
+# Full checkpoint inventory -- additive catalog (2026-09-25).
+#
+# This file documents every Tile-EAF / WSI-EAF distillation checkpoint found
+# on disk under $EAF_WSI_ROOT/checkpoints/{tile_eaf,wsi_eaf}/distillation/**/.
+# It is PURELY DOCUMENTATION: it is not read by metadata_registry.py, not
+# wired into resolve_eaf_final()/verify_eaf_final_checkpoint_hashes(), and
+# does not create or imply any new symlinks. The only two checkpoints
+# physically frozen at checkpoints/frozen/conch15_titan/ are marked
+# classification = "PRIMARY_FROZEN" below; every other row still lives only
+# at its original training-run path.
+#
+# Fields:
+#   family              "tile_eaf" | "wsi_eaf"
+#   variant_id          e.g. "src02_keep15" (srcNN = source_layer NN, keepNN = keep_ratio 0.NN)
+#   source_layer        0-based teacher block index the pruning forecaster reads from
+#   keep_ratio          fraction of tiles/tokens retained after pruning
+#   training_dataset    dataset_id from run summary.json (all HISTAI-only)
+#   seed                training seed
+#   checkpoint_kind     "best" | "latest"
+#   path                path relative to $EAF_WSI_ROOT
+#   sha256              computed 2026-09-25 directly from the file on disk
+#   validation_metric   metric used for checkpoint selection at training time
+#   validation_value    its value for this checkpoint
+#   epochs_completed / epochs_configured
+#   classification      "PRIMARY_FROZEN" | "ABLATION_CANDIDATE" | "TRAINING_ONLY" | "UNKNOWN"
+#   classification_note reasoning / what's missing for UNKNOWN
+
+# ============================== TILE_EAF ==================================
+# experiment_id = "tile_joint_source_keep_conch15", all seed_42, dataset histai_core_v1
+
+[[checkpoints.tile_eaf]]
+variant_id = "src02_keep15"
+source_layer = 2
+keep_ratio = 0.15
+seed = 42
+checkpoint_kind = "best"
+path = "checkpoints/tile_eaf/distillation/tile_joint_source_keep_conch15/src02_keep15/seed_42/best.pt"
+sha256 = "f5144983030a28a94dc3638ad3d6096c3a97a80a7c24eaf7a2504c534065b13b"
+validation_metric = "histai_val_loss"
+validation_value = 0.03594502550549805
+epochs_completed = 20
+epochs_configured = 20
+classification = "PRIMARY_FROZEN"
+classification_note = "Symlinked at checkpoints/frozen/conch15_titan/tile_eaf/src02_keep15/best.pt; sha256 verified identical to symlink target."
+
+[[checkpoints.tile_eaf]]
+variant_id = "src02_keep15"
+source_layer = 2
+keep_ratio = 0.15
+seed = 42
+checkpoint_kind = "latest"
+path = "checkpoints/tile_eaf/distillation/tile_joint_source_keep_conch15/src02_keep15/seed_42/latest.pt"
+sha256 = "01cbf60754bf33e2a02db9da6bec262df22828d42be53a684346b9da2120fa77"
+classification = "TRAINING_ONLY"
+classification_note = "latest.pt checkpoint of a completed run; superseded by best.pt for this variant."
+
+[[checkpoints.tile_eaf]]
+variant_id = "src00_keep10"
+source_layer = 0
+keep_ratio = 0.10
+seed = 42
+checkpoint_kind = "best"
+path = "checkpoints/tile_eaf/distillation/tile_joint_source_keep_conch15/src00_keep10/seed_42/best.pt"
+sha256 = "1ecc9aabb67eb7502d5744e09080d6f32e43fd7736806daad369de3675ae66ff"
+validation_metric = "histai_val_loss"
+validation_value = 0.050345758209005
+epochs_completed = 20
+epochs_configured = 20
+classification = "ABLATION_CANDIDATE"
+classification_note = "Full 20/20 epochs completed per summary.json; no early-stopping/incompleteness markers."
+
+[[checkpoints.tile_eaf]]
+variant_id = "src01_keep10"
+source_layer = 1
+keep_ratio = 0.10
+seed = 42
+checkpoint_kind = "best"
+path = "checkpoints/tile_eaf/distillation/tile_joint_source_keep_conch15/src01_keep10/seed_42/best.pt"
+sha256 = "b2c6508d5cffdd2e7c137dd0d3c0f9ab95aad815b3d3481fcba2881225b82e93"
+validation_metric = "histai_val_loss"
+validation_value = 0.06714587542228401
+epochs_completed = 9
+epochs_configured = 20
+classification = "TRAINING_ONLY"
+classification_note = "history.json has only 9/20 epochs and the recorded LR (1.16e-4) is still mid-cosine-schedule (not annealed near-zero the way completed runs are, e.g. ~4.9e-6 at epoch 18 in src01_keep20/src03_keep10). Run appears interrupted, not converged; do not treat as a completed ablation."
+
+[[checkpoints.tile_eaf]]
+variant_id = "src01_keep20"
+source_layer = 1
+keep_ratio = 0.20
+seed = 42
+checkpoint_kind = "best"
+path = "checkpoints/tile_eaf/distillation/tile_joint_source_keep_conch15/src01_keep20/seed_42/best.pt"
+sha256 = "b80953f4835097dac9500d0d1c30b6559fd7c910b668d07498f7231c6cbeeec8"
+validation_metric = "histai_val_loss"
+validation_value = 0.03213969024363905
+epochs_completed = 18
+epochs_configured = 20
+classification = "ABLATION_CANDIDATE"
+classification_note = "18/20 epochs but LR fully annealed (4.89e-6 at epoch 18, consistent with the scheduled cosine decay finishing early via early_stopping_patience=3); treated as a completed run, not an interruption."
+
+[[checkpoints.tile_eaf]]
+variant_id = "src02_keep10"
+source_layer = 2
+keep_ratio = 0.10
+seed = 42
+checkpoint_kind = "best"
+path = "checkpoints/tile_eaf/distillation/tile_joint_source_keep_conch15/src02_keep10/seed_42/best.pt"
+sha256 = "9366e1edfa6258dab4ec2d8b3a603e977a0a7a556fb21901bf721b7126a72f65"
+validation_metric = "histai_val_loss"
+validation_value = 0.04831074457615614
+epochs_completed = 20
+epochs_configured = 20
+classification = "ABLATION_CANDIDATE"
+classification_note = "Full 20/20 epochs completed."
+
+[[checkpoints.tile_eaf]]
+variant_id = "src02_keep20"
+source_layer = 2
+keep_ratio = 0.20
+seed = 42
+checkpoint_kind = "best"
+path = "checkpoints/tile_eaf/distillation/tile_joint_source_keep_conch15/src02_keep20/seed_42/best.pt"
+sha256 = "4326683f115a26209c808bd0c9925c03ae3d7719803b227b7c11d7ee4f72a3df"
+validation_metric = "histai_val_loss"
+validation_value = 0.028293014271184802
+epochs_completed = 20
+epochs_configured = 20
+classification = "ABLATION_CANDIDATE"
+classification_note = "Full 20/20 epochs completed. Lowest tile-level histai_val_loss of any tile_eaf variant found, but NOT selected as PRIMARY_FROZEN in a prior pass (that selection also depended on downstream-paired WSI-EAF training, which used src02_keep15, not src02_keep20 -- see representations.toml notes). Flagged here only as a factual ablation result, not a re-litigation of that selection."
+
+[[checkpoints.tile_eaf]]
+variant_id = "src03_keep10"
+source_layer = 3
+keep_ratio = 0.10
+seed = 42
+checkpoint_kind = "best"
+path = "checkpoints/tile_eaf/distillation/tile_joint_source_keep_conch15/src03_keep10/seed_42/best.pt"
+sha256 = "216520c39646ba698aba16b07c0b2ed14c89a6a50affd005bd5167eedbef4905"
+validation_metric = "histai_val_loss"
+validation_value = 0.046804675832390785
+epochs_completed = 18
+epochs_configured = 20
+classification = "ABLATION_CANDIDATE"
+classification_note = "18/20 epochs, LR fully annealed (4.89e-6 at epoch 18) -- same early-stopping signature as src01_keep20; treated as completed."
+
+[[checkpoints.tile_eaf]]
+variant_id = "src03_keep15"
+source_layer = 3
+keep_ratio = 0.15
+seed = 42
+checkpoint_kind = "best"
+path = "checkpoints/tile_eaf/distillation/tile_joint_source_keep_conch15/src03_keep15/seed_42/best.pt"
+sha256 = "e92103d72578e32ef742d7f31ed13fe7f58ed62ac82d1e09759a6ca9fc5a086a"
+validation_metric = "histai_val_loss"
+validation_value = 0.03496088564861566
+epochs_completed = 20
+epochs_configured = 20
+classification = "ABLATION_CANDIDATE"
+classification_note = "Full 20/20 epochs completed."
+
+# ============================== WSI_EAF ====================================
+# experiment_id = "wsi_joint_source_keep_conch15_titan", all seed_42, dataset histai_core_v1,
+# all trained against tile_input_root = tile_eaf src02_keep15's pruned cache (paired tile encoder).
+
+[[checkpoints.wsi_eaf]]
+variant_id = "src01_keep15"
+source_layer = 1
+keep_ratio = 0.15
+seed = 42
+checkpoint_kind = "best"
+path = "checkpoints/wsi_eaf/distillation/wsi_joint_source_keep_conch15_titan/src01_keep15/seed_42/best.pt"
+sha256 = "507d480e09fb97c38d71402256cb12505623b4658ec64bed8f1b4faa0414be04"
+validation_metric = "histai_val_loss"
+validation_value = 0.01961823954798037
+epochs_completed = 10
+epochs_configured = 10
+classification = "PRIMARY_FROZEN"
+classification_note = "Symlinked at checkpoints/frozen/conch15_titan/wsi_eaf/src01_keep15/best.pt; sha256 verified identical to symlink target. This is eaf_final (see representations.toml)."
+
+[[checkpoints.wsi_eaf]]
+variant_id = "src01_keep15"
+source_layer = 1
+keep_ratio = 0.15
+seed = 42
+checkpoint_kind = "latest"
+path = "checkpoints/wsi_eaf/distillation/wsi_joint_source_keep_conch15_titan/src01_keep15/seed_42/latest.pt"
+sha256 = "ebcf8016f817f5032e8c5d43593cfcc9796695d120be6e6920d2421451f355c2"
+classification = "TRAINING_ONLY"
+classification_note = "latest.pt of a completed run; superseded by best.pt."
+
+[[checkpoints.wsi_eaf]]
+variant_id = "src00_keep15"
+source_layer = 0
+keep_ratio = 0.15
+seed = 42
+checkpoint_kind = "best"
+path = "checkpoints/wsi_eaf/distillation/wsi_joint_source_keep_conch15_titan/src00_keep15/seed_42/best.pt"
+sha256 = "051e500872b236b453df984bb9764238d246058010a718b156dd162217dfbe20"
+validation_metric = "histai_val_loss"
+validation_value = 0.027055095534382404
+epochs_completed = 10
+epochs_configured = 10
+classification = "ABLATION_CANDIDATE"
+classification_note = "Full 10/10 epochs completed; worse HISTAI val_loss than src01_keep15, historical/rejected candidate per representations.toml eaf_final selection, not deleted."
+
+[[checkpoints.wsi_eaf]]
+variant_id = "src00_keep15"
+source_layer = 0
+keep_ratio = 0.15
+seed = 42
+checkpoint_kind = "latest"
+path = "checkpoints/wsi_eaf/distillation/wsi_joint_source_keep_conch15_titan/src00_keep15/seed_42/latest.pt"
+sha256 = "d7d9c97820799b4502aee991ac0e4b95d3c6831bccd2cad3a04828b78772c91d"
+classification = "TRAINING_ONLY"
+classification_note = "latest.pt of a completed run; superseded by best.pt."
+
+# ============================== COVERAGE GAPS ===============================
+# source_layer/keep_ratio combinations NOT found on disk for either family, as
+# of this catalog (2026-09-25). Not an exhaustive ablation grid claim -- only
+# states what training-run directories currently exist under
+# checkpoints/{tile_eaf,wsi_eaf}/distillation/.
+#
+# tile_eaf found:  src00_keep10, src01_keep10(incomplete), src01_keep20,
+#                  src02_keep10, src02_keep15, src02_keep20, src03_keep10, src03_keep15
+# tile_eaf missing: src00_keep15, src00_keep20, src01_keep15, src03_keep20
+#                    (and any keep_ratio outside {0.10,0.15,0.20})
+# wsi_eaf found:   src00_keep15, src01_keep15
+# wsi_eaf missing: src00_keep10, src00_keep20, src01_keep10, src01_keep20,
+#                    src02_* (any), src03_* (any) -- WSI-EAF ablation grid is
+#                    far sparser than tile_eaf's.

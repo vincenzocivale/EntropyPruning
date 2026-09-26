@@ -210,14 +210,27 @@ model_name = "titan"
 [experiments.wsi_eval_downstream_conch15_titan]
 family = "wsi_eaf"
 stage = "evaluation"
-status = "blocked"
+status = "ready"
 dataset_id = "tcga_cptac_pathobench"
 tile_encoder = "conch_v15"
 wsi_encoder = "titan"
 description = "Final TCGA/CPTAC/Patho-Bench WSI evaluation."
-blockers = ["Freeze the final TITAN configuration and prepare downstream caches."]
+# Historical blocker ["Freeze the final TITAN configuration and prepare
+# downstream caches."] resolved 2026-09-25: Tile-EAF final=src02_keep15,
+# WSI-EAF final=src01_keep15, selected using pre-downstream HISTAI
+# validation only (see configs/registry/representations.toml
+# representations.eaf_final resolution note dated 2026-09-25); frozen
+# checkpoints' SHA256 verified against representations.toml by
+# verify_eaf_final_checkpoint_hashes(); downstream cache/evaluation
+# contract verified end-to-end by prior passes (run_benchmark.py
+# eaf_final dispatch fix, external_v1 preparation).
+blockers = []
 
-[experiments.wsi_eval_downstream_conch15_titan.variants.final]
+[experiments.wsi_eval_downstream_conch15_titan.variants.full_baseline]
+description = "Full CONCH v1.5 (unpruned) tile encoder + full TITAN WSI encoder, materialized WSI embedding cache (no live forward pass)."
+
+[experiments.wsi_eval_downstream_conch15_titan.variants.eaf_final]
+description = "Tile-EAF src02_keep15 + WSI-EAF src01_keep15 (representations.eaf_final); WSI-EAF forward pass computed live during evaluation from Tile-EAF embeddings, no materialized WSI-EAF cache."
 
 [experiments.wsi_eval_downstream_conch15_titan_pilot]
 family = "wsi_eaf"
