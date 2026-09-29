@@ -54,6 +54,7 @@ def test_load_bracs_patient_mapping_missing_header_raises(tmp_path: Path) -> Non
         load_bracs_patient_mapping(p)
 
 
+@pytest.mark.real_read_only
 @pytest.mark.skipif(not REAL_XLSX.exists(), reason="requires the real BRACS.xlsx on this machine")
 def test_real_bracs_xlsx_matches_official_split_exactly() -> None:
     import csv
