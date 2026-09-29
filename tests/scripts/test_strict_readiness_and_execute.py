@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-DATA_ROOT = Path("/data2/home/vcivale/data/WSI")
+DATA_ROOT = Path(os.environ.get("EAF_WSI_ROOT") or "/nonexistent-eaf-wsi-root")
 
 pytestmark = pytest.mark.skipif(not DATA_ROOT.exists(), reason="requires the real $EAF_WSI_ROOT on this machine")
 

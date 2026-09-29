@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import zipfile
 from pathlib import Path
 from xml.etree import ElementTree as ET
@@ -8,7 +9,8 @@ import pytest
 
 from src.wsi_pipeline.bracs_metadata import load_bracs_patient_mapping
 
-REAL_XLSX = Path("/data2/home/vcivale/data/WSI/datasets/downstream/wsi_level/bracs_v1/histoimage.na.icar.cnr.it/BRACS.xlsx")
+_WSI_LEVEL = Path(os.environ.get("EAF_WSI_ROOT") or "/nonexistent-eaf-wsi-root") / "datasets/downstream/wsi_level"
+REAL_XLSX = _WSI_LEVEL / "bracs_v1/histoimage.na.icar.cnr.it/BRACS.xlsx"
 
 
 def _write_minimal_xlsx(path: Path, rows: list[list[str]]) -> None:
@@ -60,9 +62,7 @@ def test_real_bracs_xlsx_matches_official_split_exactly() -> None:
     assert len(mapping) == 547
     assert len({*mapping.values()}) == 189
 
-    split_path = Path(
-        "/data2/home/vcivale/data/WSI/datasets/downstream/wsi_level/pathobench_v1/splits/bracs/slidelevel_coarse/k=all.tsv"
-    )
+    split_path = _WSI_LEVEL / "pathobench_v1/splits/bracs/slidelevel_coarse/k=all.tsv"
     with open(split_path, newline="") as fh:
         split_rows = list(csv.DictReader(fh, delimiter="\t"))
     assert len(split_rows) == 547

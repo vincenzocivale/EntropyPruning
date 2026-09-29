@@ -23,14 +23,24 @@ from pathlib import Path
 
 import requests
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from src.data.wsi.layout import StoreLayout  # noqa: E402
+
 API = "https://www.cbioportal.org/api"
-EAF_WSI_ROOT = Path("/data2/home/vcivale/projects/imaging/data/WSI")
-TCGA_MANIFESTS = EAF_WSI_ROOT / "datasets/downstream/wsi_level/tcga_v1/manifests"
-# evaluate_wsi_downstream.py's discover_tasks() scans
-# <labels-root>/<cohort>/labels/*.csv directly under the default labels-root
-# (<data-root>/datasets/downstream/wsi_level) -- cohort dirs go straight
-# there, not nested under tcga_v1/.
-LABELS_ROOT = EAF_WSI_ROOT / "datasets/downstream/wsi_level"
+
+
+def _labels_root() -> Path:
+    # evaluate_wsi_downstream.py's discover_tasks() scans
+    # <labels-root>/<cohort>/labels/*.csv directly under the default labels-root
+    # (<data-root>/datasets/downstream/wsi_level) -- cohort dirs go straight
+    # there, not nested under tcga_v1/. Resolved from $EAF_WSI_ROOT at call time.
+    return StoreLayout.from_root().downstream_wsi_level
+
+
+def _tcga_manifests() -> Path:
+    return _labels_root() / "tcga_v1" / "manifests"
+
 
 GENES = {"BRAF": 673, "KRAS": 3845, "PIK3CA": 5290, "EGFR": 1956, "STK11": 6794, "TP53": 7157}
 MSI_THRESHOLD = 10.0  # MSIsensor score >= 10 -> MSI-H, standard cutoff
@@ -47,7 +57,7 @@ STUDIES = {
 
 def load_audited_slides(project: str) -> dict[str, str]:
     """slide_id (stem) -> patient_id (first 12 chars of TCGA barcode)."""
-    csv_path = TCGA_MANIFESTS / f"{project}_custom_list_of_wsis.csv"
+    csv_path = _tcga_manifests() / f"{project}_custom_list_of_wsis.csv"
     out = {}
     with csv_path.open() as f:
         for row in csv.DictReader(f):
@@ -88,7 +98,7 @@ def fetch_mutations(study: str, entrez_id: int) -> set[str]:
 
 
 def write_task(project: str, task: str, slide_to_label: dict[str, int]) -> None:
-    out_dir = LABELS_ROOT / project / "labels"
+    out_dir = _labels_root() / project / "labels"
     out_dir.mkdir(parents=True, exist_ok=True)
     path = out_dir / f"{task}.csv"
     with path.open("w", newline="") as f:

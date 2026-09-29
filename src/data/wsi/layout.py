@@ -56,6 +56,11 @@ class StoreLayout:
     def logs(self) -> Path:
         return self.root / "logs"
 
+    @property
+    def downstream_wsi_level(self) -> Path:
+        """``<root>/datasets/downstream/wsi_level`` (cohort dirs + labels)."""
+        return self.datasets / DatasetRole.DOWNSTREAM.value / "wsi_level"
+
     def dataset_dir(self, role: DatasetRole | str, name: str) -> Path:
         role = DatasetRole(role)
         return self.datasets / role.value / name

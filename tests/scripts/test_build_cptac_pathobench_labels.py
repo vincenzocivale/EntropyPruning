@@ -88,9 +88,7 @@ def test_multiple_real_slides_per_patient_are_preserved(tmp_path: Path, monkeypa
         ["case_id", "slide_id", "TASK"],
     )
 
-    monkeypatch.setattr(build_cptac_pathobench_labels, "ROOT", root)
-    monkeypatch.setattr(build_cptac_pathobench_labels, "CPTAC_ROOT", cptac_root)
-    monkeypatch.setattr(build_cptac_pathobench_labels, "PATHOBENCH_ROOT", pathobench_root)
+    monkeypatch.setattr(build_cptac_pathobench_labels, "_roots", lambda root_arg=None: (root, cptac_root, pathobench_root))
     monkeypatch.setattr(build_cptac_pathobench_labels, "COHORT_MAP", {"cptac_brca": "CPTAC-BRCA"})
 
     build_cptac_pathobench_labels.main()

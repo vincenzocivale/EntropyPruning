@@ -16,39 +16,45 @@ for arg in "$@"; do
     TRACK_PIDS+=("$arg")
 done
 
+# --- paths: nothing hard-coded; everything derives from $EAF_WSI_ROOT ---
+: "${EAF_WSI_ROOT:?EAF_WSI_ROOT must be set (runtime data/checkpoint root)}"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+EAF_PYTHON="${EAF_PYTHON:-python}"   # run inside the eaf_env conda env, or export EAF_PYTHON
+THUNDER_DATASETS="${THUNDER_BASE_DATA_FOLDER:-$(dirname "$EAF_WSI_ROOT")/thunder-tiles}/datasets"
+
 # --- known job command templates, selected by name via QUEUE_NAMES below ---
 declare -A JOB_CMD
-JOB_CMD[src02_keep20]="cd /data2/home/vcivale/projects/imaging/EAF && \
-EAF_WSI_ROOT=/data2/home/vcivale/data/WSI \
-/data2/home/vcivale/miniconda3/envs/eaf_env/bin/python -u scripts/evaluation/evaluate_tile_thunder.py \
+JOB_CMD[src02_keep20]="cd ${REPO_ROOT} && \
+EAF_WSI_ROOT=${EAF_WSI_ROOT} \
+${EAF_PYTHON} -u scripts/evaluation/evaluate_tile_thunder.py \
   --experiment-id tile_eval_thunder_conch15 --variant-id src02_keep20 \
-  --pruned-checkpoint /data2/home/vcivale/data/WSI/checkpoints/tile_eaf/distillation/tile_joint_source_keep_conch15/src02_keep20/seed_42/best.pt \
-  --forecaster-checkpoint /data2/home/vcivale/data/WSI/checkpoints/tile_eaf/conch_v15/conch_v15_src02/best_conch_v15_src02.pt \
-  --base-data-folder /data2/home/vcivale/projects/imaging/data/thunder-tiles/datasets \
+  --pruned-checkpoint ${EAF_WSI_ROOT}/checkpoints/tile_eaf/distillation/tile_joint_source_keep_conch15/src02_keep20/seed_42/best.pt \
+  --forecaster-checkpoint ${EAF_WSI_ROOT}/checkpoints/tile_eaf/conch_v15/conch_v15_src02/best_conch_v15_src02.pt \
+  --base-data-folder ${THUNDER_DATASETS} \
   --model-name titan --batch-size 16 --num-workers 2 --seed 42 \
   > logs/tile_eval_thunder_conch15_src02_keep20_queued_\$(date +%Y%m%d_%H%M%S).log 2>&1"
 
-JOB_CMD[src02_keep10_src01_keep20]="cd /data2/home/vcivale/projects/imaging/EAF && \
-EAF_WSI_ROOT=/data2/home/vcivale/data/WSI \
-/data2/home/vcivale/miniconda3/envs/eaf_env/bin/python -u scripts/evaluation/evaluate_tile_thunder.py \
+JOB_CMD[src02_keep10_src01_keep20]="cd ${REPO_ROOT} && \
+EAF_WSI_ROOT=${EAF_WSI_ROOT} \
+${EAF_PYTHON} -u scripts/evaluation/evaluate_tile_thunder.py \
   --experiment-id tile_eval_thunder_conch15 --variant-id src02_keep10 \
-  --pruned-checkpoint /data2/home/vcivale/data/WSI/checkpoints/tile_eaf/distillation/tile_joint_source_keep_conch15/src02_keep10/seed_42/best.pt \
-  --forecaster-checkpoint /data2/home/vcivale/data/WSI/checkpoints/tile_eaf/conch_v15/conch_v15_src02/best_conch_v15_src02.pt \
+  --pruned-checkpoint ${EAF_WSI_ROOT}/checkpoints/tile_eaf/distillation/tile_joint_source_keep_conch15/src02_keep10/seed_42/best.pt \
+  --forecaster-checkpoint ${EAF_WSI_ROOT}/checkpoints/tile_eaf/conch_v15/conch_v15_src02/best_conch_v15_src02.pt \
   --also-variant-id src01_keep20 \
-  --also-pruned-checkpoint /data2/home/vcivale/data/WSI/checkpoints/tile_eaf/distillation/tile_joint_source_keep_conch15/src01_keep20/seed_42/best.pt \
-  --also-forecaster-checkpoint /data2/home/vcivale/data/WSI/checkpoints/tile_eaf/forecaster/tile_source_ablation_conch15/src01/seed_42/best.pt \
-  --base-data-folder /data2/home/vcivale/projects/imaging/data/thunder-tiles/datasets \
+  --also-pruned-checkpoint ${EAF_WSI_ROOT}/checkpoints/tile_eaf/distillation/tile_joint_source_keep_conch15/src01_keep20/seed_42/best.pt \
+  --also-forecaster-checkpoint ${EAF_WSI_ROOT}/checkpoints/tile_eaf/forecaster/tile_source_ablation_conch15/src01/seed_42/best.pt \
+  --base-data-folder ${THUNDER_DATASETS} \
   --model-name titan --batch-size 16 --num-workers 2 --seed 42 \
   > logs/tile_eval_thunder_conch15_src02_keep10_src01_keep20_queued_\$(date +%Y%m%d_%H%M%S).log 2>&1"
 
-JOB_CMD[src01_keep15]="cd /data2/home/vcivale/projects/imaging/EAF && \
-EAF_WSI_ROOT=/data2/home/vcivale/data/WSI \
-/data2/home/vcivale/miniconda3/envs/eaf_env/bin/python -u scripts/training/distill_tile_encoder.py \
+JOB_CMD[src01_keep15]="cd ${REPO_ROOT} && \
+EAF_WSI_ROOT=${EAF_WSI_ROOT} \
+${EAF_PYTHON} -u scripts/training/distill_tile_encoder.py \
   --experiment-id tile_joint_source_keep_conch15 --variant-id src01_keep15 --model-name titan \
-  --manifest /data2/home/vcivale/data/WSI/datasets/pretraining/histai_eaf_wsi_v1/manifests/conch_v15_complete_v1/slides.csv \
-  --data-root /data2/home/vcivale/data/WSI \
-  --target-cache-index /data2/home/vcivale/data/WSI/datasets/pretraining/histai_eaf_wsi_v1/manifests/conch_v15_complete_v1/tile_cache_index.csv \
-  --forecaster-ckpt /data2/home/vcivale/data/WSI/checkpoints/tile_eaf/forecaster/tile_source_ablation_conch15/src01/seed_42/best.pt \
+  --manifest ${EAF_WSI_ROOT}/datasets/pretraining/histai_eaf_wsi_v1/manifests/conch_v15_complete_v1/slides.csv \
+  --data-root ${EAF_WSI_ROOT} \
+  --target-cache-index ${EAF_WSI_ROOT}/datasets/pretraining/histai_eaf_wsi_v1/manifests/conch_v15_complete_v1/tile_cache_index.csv \
+  --forecaster-ckpt ${EAF_WSI_ROOT}/checkpoints/tile_eaf/forecaster/tile_source_ablation_conch15/src01/seed_42/best.pt \
   --prune-layer 1 --keep-ratio 0.15 \
   --hidden 256 --n-heads 4 --n-layers 2 --dropout 0.1 \
   --lora-r 8 --lora-alpha 32 --lora-dropout 0.05 \
@@ -64,13 +70,13 @@ EAF_WSI_ROOT=/data2/home/vcivale/data/WSI \
   --seed 42 --wandb-mode online --log-every 25 \
   > logs/distill_src01_keep15_queued_\$(date +%Y%m%d_%H%M%S).log 2>&1"
 
-JOB_CMD[final]="cd /data2/home/vcivale/projects/imaging/EAF && \
-EAF_WSI_ROOT=/data2/home/vcivale/data/WSI \
-/data2/home/vcivale/miniconda3/envs/eaf_env/bin/python -u scripts/evaluation/evaluate_tile_thunder.py \
+JOB_CMD[final]="cd ${REPO_ROOT} && \
+EAF_WSI_ROOT=${EAF_WSI_ROOT} \
+${EAF_PYTHON} -u scripts/evaluation/evaluate_tile_thunder.py \
   --experiment-id tile_eval_thunder_conch15 --variant-id final \
-  --pruned-checkpoint /data2/home/vcivale/data/WSI/checkpoints/tile_eaf/distillation/tile_joint_source_keep_conch15/src02_keep15/seed_42/best.pt \
-  --forecaster-checkpoint /data2/home/vcivale/data/WSI/checkpoints/tile_eaf/conch_v15/conch_v15_src02/best_conch_v15_src02.pt \
-  --base-data-folder /data2/home/vcivale/projects/imaging/data/thunder-tiles/datasets \
+  --pruned-checkpoint ${EAF_WSI_ROOT}/checkpoints/tile_eaf/distillation/tile_joint_source_keep_conch15/src02_keep15/seed_42/best.pt \
+  --forecaster-checkpoint ${EAF_WSI_ROOT}/checkpoints/tile_eaf/conch_v15/conch_v15_src02/best_conch_v15_src02.pt \
+  --base-data-folder ${THUNDER_DATASETS} \
   --model-name titan --batch-size 16 --num-workers 2 --seed 42 \
   > logs/tile_eval_thunder_conch15_final_queued_\$(date +%Y%m%d_%H%M%S).log 2>&1"
 

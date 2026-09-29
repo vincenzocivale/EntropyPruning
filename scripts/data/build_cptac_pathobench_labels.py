@@ -9,11 +9,18 @@ will use once CPTAC caching is built.
 from __future__ import annotations
 
 import csv
+import sys
 from pathlib import Path
 
-ROOT = Path("/data2/home/vcivale/data/WSI/datasets/downstream/wsi_level")
-CPTAC_ROOT = ROOT / "cptac_v1"
-PATHOBENCH_ROOT = ROOT / "pathobench_v1" / "splits"
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from src.data.wsi.layout import StoreLayout  # noqa: E402
+
+
+def _roots(root: str | Path | None = None) -> tuple[Path, Path, Path]:
+    """(ROOT, CPTAC_ROOT, PATHOBENCH_ROOT) resolved from $EAF_WSI_ROOT at call time."""
+    base = StoreLayout.from_root(root).downstream_wsi_level
+    return base, base / "cptac_v1", base / "pathobench_v1" / "splits"
 
 COHORT_MAP = {
     "cptac_brca": "CPTAC-BRCA",
@@ -24,7 +31,7 @@ COHORT_MAP = {
 
 
 def load_case_to_slides(cohort_key: str) -> dict[str, list[str]]:
-    path = CPTAC_ROOT / "manifests" / f"{cohort_key}_custom_list_of_wsis.csv"
+    path = _roots()[1] / "manifests" / f"{cohort_key}_custom_list_of_wsis.csv"
     mapping: dict[str, list[str]] = {}
     with open(path, newline="", encoding="utf-8") as handle:
         reader = csv.DictReader(handle)
@@ -76,10 +83,10 @@ def main() -> int:
     total_rows = 0
     for cohort_key, cohort_name in COHORT_MAP.items():
         case_to_slides = load_case_to_slides(cohort_key)
-        cohort_dir = PATHOBENCH_ROOT / cohort_key
+        cohort_dir = _roots()[2] / cohort_key
         if not cohort_dir.is_dir():
             continue
-        out_labels_dir = ROOT / cohort_name / "labels"
+        out_labels_dir = _roots()[0] / cohort_name / "labels"
         out_labels_dir.mkdir(parents=True, exist_ok=True)
         for task_dir in sorted(p for p in cohort_dir.iterdir() if p.is_dir()):
             tsv_path = task_dir / "k=all.tsv"
