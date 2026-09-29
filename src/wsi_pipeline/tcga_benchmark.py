@@ -15,6 +15,9 @@ from typing import Any, Callable, Iterable, Mapping
 
 import numpy as np
 
+from src.wsi_pipeline.repeated_cv_bootstrap import (  # noqa: F401  (re-exported)
+    paired_delta_repeated_cv_patient_clustered,
+)
 from src.wsi_pipeline.paired_comparison import (
     PairedComparisonError, SlidePrediction, paired_delta_metric_patient_clustered,
 )
@@ -39,6 +42,31 @@ COVERAGE_FIELDS = (
     "n_dropped_a_only", "n_dropped_b_only", "n_patients", "status", "reason",
 )
 DELTA_METRICS = ("auroc", "auprc", "balanced_accuracy", "macro_f1")
+
+# --- frozen analysis plan outputs (run-dir schema) ---
+METRIC_TIER = {"auroc": "primary", "auprc": "primary", "balanced_accuracy": "secondary", "macro_f1": "secondary"}
+TASK_RESULT_FIELDS = (
+    "task_id", "family", "cohorts", "eligibility", "representation", "metric", "metric_tier", "mean_over_seeds",
+    "sd_across_seeds", "n_seeds", "n_patients", "n_slides", "n_positive_patients", "prevalence",
+)
+PAIRED_DELTA_FIELDS = (
+    "task_id", "family", "cohorts", "eligibility", "representation_a", "representation_b", "metric", "metric_tier",
+    "mean_a", "mean_b", "delta_mean", "sd_delta_across_seeds", "ci_low", "ci_high", "n_seeds", "n_patients",
+    "n_slides", "n_bootstrap",
+)
+FAMILY_SUMMARY_FIELDS = (
+    "family", "representation_a", "representation_b", "metric", "metric_tier", "scope", "n_tasks",
+    "macro_mean_delta", "sd_delta_across_tasks", "n_tasks_delta_positive", "descriptive",
+)
+EXCLUSION_FIELDS = ("task_id", "family", "cohorts", "n_patients", "n_minority_patients", "reason")
+SPLIT_AUDIT_FIELDS = (
+    "task_id", "seed", "fold", "n_train_patients", "n_test_patients", "patient_overlap", "full_eaf_same_patients",
+    "full_eaf_same_slides", "full_eaf_same_split", "n_train_slides", "n_test_slides",
+)
+
+# Eligibility by minority-class PATIENT count among paired slides (frozen, decided before any metric).
+MIN_MINORITY_EXCLUDED = 10   # < 10 -> excluded
+MIN_MINORITY_PRIMARY = 20    # 10-19 -> secondary_low_power ; >= 20 -> primary
 
 
 class TcgaBenchmarkError(ValueError):
@@ -71,6 +99,7 @@ class Exclusion:
     task_id: str
     family: str
     reason: str
+    cohorts: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -114,7 +143,7 @@ def load_tcga_benchmark(path: Path | None = None) -> TcgaBenchmarkConfig:
     if len(ids) != len(set(ids)):
         raise TcgaBenchmarkError("duplicate task_id in tcga_benchmark.toml")
     excl = tuple(
-        Exclusion(f"{e['task']}__{e['unit']}", data["tasks"][e["task"]]["family"], e["reason"])
+        Exclusion(f"{e['task']}__{e['unit']}", data["tasks"][e["task"]]["family"], e["reason"], tuple(e.get("cohorts", ())))
         for e in data.get("excluded", [])
     )
     return TcgaBenchmarkConfig(
@@ -140,7 +169,7 @@ def split_task_availability(
             continue
         missing = [c for c in t.cohorts if not (labels_root / c / "labels" / f"{t.label_file}.csv").is_file()]
         if missing:
-            excluded.append(Exclusion(t.task_id, t.family, f"labels_missing: {t.label_file}.csv absent for {missing}"))
+            excluded.append(Exclusion(t.task_id, t.family, f"labels_missing: {t.label_file}.csv absent for {missing}", t.cohorts))
             continue
         usable.append(t)
     known = {t.task_id for t in config.tasks}
@@ -280,6 +309,37 @@ def check_class_counts(y: np.ndarray, groups: np.ndarray, *, min_patients_per_cl
     return None
 
 
+@dataclass(frozen=True)
+class Eligibility:
+    status: str                 # "primary" | "secondary_low_power" | "excluded"
+    n_patients: int
+    n_minority_patients: int
+    minority_label: int | None
+    reason: str = ""
+
+
+def classify_eligibility(y: np.ndarray, groups: np.ndarray) -> Eligibility:
+    """Frozen rule on the minority-class PATIENT count of the paired slides
+    (a patient counts for every class it has a slide in): <10 excluded,
+    10-19 secondary_low_power, >=20 primary. Decided before any metric."""
+    n_pat = len(set(groups.tolist()))
+    classes = np.unique(y)
+    if len(classes) < 2:
+        return Eligibility("excluded", n_pat, 0, None, f"single_class: only label {classes.tolist()} present among paired slides")
+    per_class = {int(c): len(set(groups[y == c].tolist())) for c in classes}
+    minority = min(per_class, key=lambda c: (per_class[c], c))
+    n_min = per_class[minority]
+    if n_min < MIN_MINORITY_EXCLUDED:
+        return Eligibility("excluded", n_pat, n_min, minority,
+                           f"minority_class_patients {n_min} < {MIN_MINORITY_EXCLUDED} (patients per class {per_class})")
+    status = "primary" if n_min >= MIN_MINORITY_PRIMARY else "secondary_low_power"
+    return Eligibility(status, n_pat, n_min, minority)
+
+
+def positive_patient_count(y: np.ndarray, groups: np.ndarray) -> int:
+    return len(set(groups[np.asarray(y) == 1].tolist()))
+
+
 # ---------------------------------------------------------------------- folds
 
 
@@ -322,11 +382,15 @@ def _fit_predict_logreg(X_tr: np.ndarray, y_tr: np.ndarray, X_te: np.ndarray, se
 def cross_validated_scores(
     X: np.ndarray, y: np.ndarray, folds: list[tuple[np.ndarray, np.ndarray]], *, seed: int,
     fit_predict: Callable[[np.ndarray, np.ndarray, np.ndarray, int], np.ndarray] = _fit_predict_logreg,
+    used: list | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Out-of-fold scores (each slide scored exactly once) and fold index."""
+    """Out-of-fold scores (each slide scored exactly once) and fold index.
+    `used`, if given, records (fold, train_idx, test_idx) as actually consumed."""
     scores = np.full(len(y), np.nan)
     fold_ix = np.full(len(y), -1, dtype=int)
     for k, (tr, te) in enumerate(folds):
+        if used is not None:
+            used.append((k, np.array(tr), np.array(te)))
         scores[te] = fit_predict(X[tr], y[tr], X[te], seed)
         fold_ix[te] = k
     if np.isnan(scores).any():
@@ -454,3 +518,172 @@ def write_csv(path: Path, fields: tuple[str, ...], rows: list[dict[str, Any]]) -
         w = csv.DictWriter(fh, fieldnames=fields, extrasaction="ignore")
         w.writeheader()
         w.writerows(rows)
+
+
+# ---------------------------------------------------------------- split audit
+
+
+def split_audit_rows(
+    task_id: str, seed: int, used_a: list, used_b: list, keys_a: list[tuple[str, str]], keys_b: list[tuple[str, str]],
+) -> list[dict[str, Any]]:
+    """One row per fold, verified from the index sets ACTUALLY consumed by the
+    classifier for each representation (`used_*`) and the slide keys each
+    representation's feature matrix was built from (`keys_*`). Patient ids are
+    re-derived from the slide barcodes. Any train/test patient overlap is a
+    hard error."""
+    if len(used_a) != len(used_b):
+        raise TcgaBenchmarkError(f"{task_id} seed {seed}: different number of folds used for the two representations")
+    pat_a = np.array([patient_id_of_slide(s) for _, s in keys_a], dtype=object)
+    pat_b = np.array([patient_id_of_slide(s) for _, s in keys_b], dtype=object)
+    rows = []
+    for (k, tr_a, te_a), (kb, tr_b, te_b) in zip(used_a, used_b):
+        pa_tr, pa_te = set(pat_a[tr_a].tolist()), set(pat_a[te_a].tolist())
+        pb_tr, pb_te = set(pat_b[tr_b].tolist()), set(pat_b[te_b].tolist())
+        overlap = len(pa_tr & pa_te) + len(pb_tr & pb_te)
+        if overlap:
+            raise PatientLeakageError(f"{task_id} seed {seed} fold {k}: {overlap} patient(s) in both train and test")
+        sl = lambda keys, ix: {keys[i] for i in ix}  # noqa: E731
+        rows.append({
+            "task_id": task_id, "seed": seed, "fold": k,
+            "n_train_patients": len(pa_tr), "n_test_patients": len(pa_te), "patient_overlap": overlap,
+            "full_eaf_same_patients": bool(pa_tr == pb_tr and pa_te == pb_te),
+            "full_eaf_same_slides": bool(sl(keys_a, tr_a) == sl(keys_b, tr_b) and sl(keys_a, te_a) == sl(keys_b, te_b)),
+            "full_eaf_same_split": bool(k == kb and np.array_equal(np.sort(tr_a), np.sort(tr_b)) and np.array_equal(np.sort(te_a), np.sort(te_b))),
+            "n_train_slides": len(tr_a), "n_test_slides": len(te_a),
+        })
+    return rows
+
+
+def audit_ok(rows: list[dict[str, Any]]) -> bool:
+    return bool(rows) and all(
+        int(r["patient_overlap"]) == 0 and r["full_eaf_same_patients"] and r["full_eaf_same_slides"] and r["full_eaf_same_split"]
+        for r in rows
+    )
+
+
+# -------------------------------------------------- repeated-CV result tables
+
+
+def _aligned_arrays(rows: list[dict[str, Any]], task_id: str, rep_a: str, rep_b: str):
+    """(y, patients, scores_a (S,n), scores_b (S,n), seeds) with hard identity checks."""
+    by: dict[tuple, dict[str, dict]] = {}
+    for r in rows:
+        if r["task_id"] == task_id and r["representation"] in (rep_a, rep_b):
+            by.setdefault((r["seed"], r["representation"]), {})[r["slide_id"]] = r
+    seeds = sorted({k[0] for k in by})
+    ref_ids = None
+    ya = pa = None
+    sa, sb = [], []
+    for seed in seeds:
+        if (seed, rep_a) not in by or (seed, rep_b) not in by:
+            raise PairedComparisonError(f"{task_id}: predictions missing for seed {seed}")
+        a, b = by[(seed, rep_a)], by[(seed, rep_b)]
+        if set(a) != set(b):
+            raise PairedComparisonError(f"{task_id}: {rep_a} and {rep_b} were not evaluated on identical slides")
+        ids = sorted(a)
+        if ref_ids is None:
+            ref_ids = ids
+            ya = np.array([a[i]["y_true"] for i in ids], dtype=int)
+            pa = np.array([a[i]["patient_id"] for i in ids], dtype=object)
+            ydict = dict(zip(ids, ya.tolist()))
+        elif ids != ref_ids:
+            raise PairedComparisonError(f"{task_id}: slide set differs across seeds")
+        for i in ids:
+            ra, rb = a[i], b[i]
+            if (ra["fold"], ra["y_true"], ra["patient_id"]) != (rb["fold"], rb["y_true"], rb["patient_id"]):
+                raise PairedComparisonError(f"{task_id}: fold/label/patient mismatch for slide {i!r}")
+            if int(ra["y_true"]) != int(ydict[i]):
+                raise PairedComparisonError(f"{task_id}: labels differ across seeds for slide {i!r}")
+        sa.append([float(a[i]["y_score"]) for i in ids])
+        sb.append([float(b[i]["y_score"]) for i in ids])
+    return ya, pa, np.array(sa), np.array(sb), seeds
+
+
+def repeated_cv_result_rows(
+    pred_rows: list[dict[str, Any]], rep_a: str, rep_b: str, task_meta: Mapping[str, Mapping[str, Any]],
+    *, n_bootstrap: int = 2000, bootstrap_seed: int = 42,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+    """(task_results, paired_deltas, metrics_long) rows. `task_meta[task_id]` =
+    {family, cohorts, eligibility}. Bootstrap: one shared patient draw per
+    replicate across seeds, deltas averaged over seeds."""
+    from src.wsi_pipeline.repeated_cv_bootstrap import weighted_metrics
+
+    task_rows, delta_rows, long_rows = [], [], []
+    for task_id in sorted({r["task_id"] for r in pred_rows}):
+        meta = task_meta[task_id]
+        y, pats, sa, sb, seeds = _aligned_arrays(pred_rows, task_id, rep_a, rep_b)
+        n_slides, n_pat = len(y), len(set(pats.tolist()))
+        n_pos_pat, prev = positive_patient_count(y, pats), float(y.mean())
+        res = paired_delta_repeated_cv_patient_clustered(y, pats, sa, sb, n_bootstrap=n_bootstrap, seed=bootstrap_seed)
+        ones = np.ones((1, n_slides))
+        for rep, sc in ((rep_a, sa), (rep_b, sb)):
+            per = [weighted_metrics(y, sc[i], ones) for i in range(len(seeds))]
+            for m in DELTA_METRICS:
+                vals = np.array([p[m][0] for p in per])
+                for seed, v in zip(seeds, vals):
+                    long_rows.append({"task_id": task_id, "family": meta["family"], "cohort": meta["cohorts"], "representation": rep,
+                                      "seed": seed, "metric": m, "value": float(v), "n_slides": n_slides, "n_patients": n_pat,
+                                      "n_positive": int(y.sum())})
+                task_rows.append({
+                    "task_id": task_id, "family": meta["family"], "cohorts": meta["cohorts"], "eligibility": meta["eligibility"],
+                    "representation": rep, "metric": m, "metric_tier": METRIC_TIER[m], "mean_over_seeds": float(vals.mean()),
+                    "sd_across_seeds": float(vals.std(ddof=1)) if len(vals) > 1 else float("nan"), "n_seeds": len(seeds),
+                    "n_patients": n_pat, "n_slides": n_slides, "n_positive_patients": n_pos_pat, "prevalence": prev})
+        for m in DELTA_METRICS:
+            r = res[m]
+            delta_rows.append({
+                "task_id": task_id, "family": meta["family"], "cohorts": meta["cohorts"], "eligibility": meta["eligibility"],
+                "representation_a": rep_a, "representation_b": rep_b, "metric": m, "metric_tier": METRIC_TIER[m],
+                "mean_a": r.mean_a, "mean_b": r.mean_b, "delta_mean": r.delta_mean,
+                "sd_delta_across_seeds": r.sd_delta_across_seeds, "ci_low": r.ci_low, "ci_high": r.ci_high,
+                "n_seeds": r.n_seeds, "n_patients": n_pat, "n_slides": n_slides, "n_bootstrap": r.n_valid})
+    return task_rows, delta_rows, long_rows
+
+
+def family_macro_summary_rows(delta_rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Per family x metric MACRO-average (one vote per task) of delta_mean.
+    scope 'primary' = primary-eligibility tasks only; 'primary+secondary' =
+    also secondary_low_power tasks. Descriptive only: no p-values, and never a
+    mean across families."""
+    out = []
+    keyed: dict[tuple, list[dict]] = {}
+    for r in delta_rows:
+        keyed.setdefault((r["family"], r["representation_a"], r["representation_b"], r["metric"]), []).append(r)
+    for (fam, ra, rb, m), rs in sorted(keyed.items()):
+        for scope, ok in (("primary", ("primary",)), ("primary+secondary", ("primary", "secondary_low_power"))):
+            d = [float(r["delta_mean"]) for r in rs if r["eligibility"] in ok]
+            if not d:
+                continue
+            out.append({"family": fam, "representation_a": ra, "representation_b": rb, "metric": m, "metric_tier": METRIC_TIER[m],
+                        "scope": scope, "n_tasks": len(d), "macro_mean_delta": float(np.mean(d)),
+                        "sd_delta_across_tasks": float(np.std(d, ddof=1)) if len(d) > 1 else float("nan"),
+                        "n_tasks_delta_positive": int(sum(x > 0 for x in d)), "descriptive": True})
+    return out
+
+
+# ----------------------------------------------------------------- provenance
+
+
+def registry_checkpoint_hashes(config: TcgaBenchmarkConfig, representation: str, registry_path: Path | None = None) -> dict[str, str | None]:
+    """sha256s recorded in configs/registry/representations.toml (follows alias_of); {} if unknown."""
+    rid = config.representations[representation].registry_id
+    if not rid:
+        return {}
+    path = registry_path or DEFAULT_CONFIG.with_name("representations.toml")
+    try:
+        reps = tomllib.loads(path.read_text(encoding="utf-8")).get("representations", {})
+    except OSError:
+        return {}
+    entry = reps.get(rid, {})
+    if "alias_of" in entry:
+        entry = reps.get(entry["alias_of"], entry)
+    return {k: v for k, v in entry.items() if k.endswith("_sha256")}
+
+
+def git_sha(repo_root: Path) -> str | None:
+    import subprocess
+
+    try:
+        return subprocess.run(["git", "-C", str(repo_root), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+    except Exception:
+        return None

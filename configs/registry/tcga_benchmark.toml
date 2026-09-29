@@ -10,10 +10,11 @@ version = 1
 #   $EAF_WSI_ROOT/datasets/downstream/wsi_level/<cohort>/labels/<label_file>.csv
 # (columns slide_id,label; label 1 = positive class). A unit whose label file
 # is missing at run time is reported as excluded (reason=labels_missing), and a
-# unit whose class counts are too small is reported as skipped (reason
-# insufficient_class_counts) -- neither is silently dropped or invented.
+# unit with minority-class patient count < 10 is reported as excluded (see [defaults]) -- neither is silently dropped or invented.
 #
-# Pooling: `units` are separate tasks; cohorts inside one unit are pooled
+# Pooling: lung mutation tasks (egfr/stk11/tp53) are SEPARATE LUAD and LUSC units, never pooled;
+# nsclc_subtype is pooled by design (label = histology); CRC = COAD+READ pooled.
+# `units` are separate tasks; cohorts inside one unit are pooled
 # (task_id = <task>__<unit>). CRC = TCGA-COAD + TCGA-READ (as external_v1).
 
 [benchmark]
@@ -26,9 +27,15 @@ cache_key = "tcga_v1"
 
 [defaults]
 n_folds = 5
-seeds = [42]
-min_patients_per_class = 10
-min_slides = 40
+seeds = [42, 43, 44, 45, 46]
+n_bootstrap = 2000
+# Eligibility (frozen analysis plan, decided BEFORE any metric) by the number of
+# PATIENTS in the minority class among slides paired under both representations:
+#   < min_minority_patients_excluded            -> excluded (exclusions.csv, not trained)
+#   [excluded, primary)                          -> secondary_low_power
+#   >= min_minority_patients_primary             -> primary
+min_minority_patients_excluded = 10
+min_minority_patients_primary = 20
 classifier = "logreg_balanced_lbfgs_C1"
 
 # Representation name -> slide-embedding cache under

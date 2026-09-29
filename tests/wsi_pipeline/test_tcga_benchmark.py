@@ -133,3 +133,159 @@ def test_clustered_bootstrap_supports_threshold_metrics():
     for metric in ("balanced_accuracy", "macro_f1"):
         r = paired_delta_metric_patient_clustered(rows, metric=metric, n_bootstrap=200)
         assert r.delta < -0.3 and r.ci_low <= r.delta <= r.ci_high
+
+
+# ---------------------------------------------------------------- frozen plan
+
+
+@pytest.mark.parametrize("n_min,expected", [(9, "excluded"), (10, "secondary_low_power"), (19, "secondary_low_power"), (20, "primary")])
+def test_eligibility_boundaries(n_min, expected):
+    n_maj = 40
+    y = np.array([1] * n_min + [0] * n_maj)
+    g = np.array([f"p{i}" for i in range(len(y))], dtype=object)
+    e = tb.classify_eligibility(y, g)
+    assert e.status == expected and e.n_minority_patients == n_min and e.minority_label == 1
+
+
+def test_eligibility_counts_patients_not_slides_and_single_class():
+    # 3 patients x 5 slides = 15 minority SLIDES but only 3 minority PATIENTS -> excluded
+    y = np.array([1] * 15 + [0] * 40)
+    g = np.array([f"m{i // 5}" for i in range(15)] + [f"n{i}" for i in range(40)], dtype=object)
+    e = tb.classify_eligibility(y, g)
+    assert e.status == "excluded" and e.n_minority_patients == 3
+    assert tb.classify_eligibility(np.zeros(30, int), np.array([f"p{i}" for i in range(30)], dtype=object)).status == "excluded"
+
+
+def test_lung_mutation_tasks_are_separate_luad_lusc_never_pooled():
+    cfg = tb.load_tcga_benchmark()
+    for task in ("egfr", "stk11", "tp53"):
+        units = {t.unit: t.cohorts for t in cfg.tasks if t.task == task}
+        assert units["luad"] == ("TCGA-LUAD",) and units["lusc"] == ("TCGA-LUSC",)
+        assert not any(set(c) >= {"TCGA-LUAD", "TCGA-LUSC"} for c in units.values())
+    pooled = {t.task_id: t.cohorts for t in cfg.tasks if len(t.cohorts) > 1}
+    assert set(pooled) == {"nsclc_subtype__luad_lusc", "msi__crc", "kras__crc", "braf__crc"}
+    assert cfg.defaults["seeds"] == [42, 43, 44, 45, 46]
+
+
+def test_leakage_hard_error_in_split_audit():
+    keys = [("C", f"TCGA-AA-{i:04d}-DX1") for i in range(4)]
+    ok = [(0, np.array([0, 1]), np.array([2, 3]))]
+    assert tb.split_audit_rows("t", 1, ok, ok, keys, keys)[0]["patient_overlap"] == 0
+    keys_dup = [("C", "TCGA-AA-0000-DX1"), ("C", "TCGA-AA-0000-DX2"), ("C", "TCGA-AA-0001-DX1"), ("C", "TCGA-AA-0001-DX2")]
+    with pytest.raises(tb.PatientLeakageError):
+        tb.split_audit_rows("t", 1, [(0, np.array([0, 2]), np.array([1, 3]))], [(0, np.array([0, 2]), np.array([1, 3]))], keys_dup, keys_dup)
+
+
+def test_split_audit_content_and_detects_different_splits():
+    keys = [("C", f"TCGA-AA-{i:04d}-DX{d}") for i in range(6) for d in (1, 2)]
+    tr, te = np.arange(0, 8), np.arange(8, 12)
+    rows = tb.split_audit_rows("t__u", 43, [(0, tr, te)], [(0, tr[::-1].copy(), te)], keys, keys)
+    assert list(rows[0]) == list(tb.SPLIT_AUDIT_FIELDS)
+    r = rows[0]
+    assert (r["seed"], r["fold"], r["n_train_patients"], r["n_test_patients"], r["n_train_slides"], r["n_test_slides"]) == (43, 0, 4, 2, 8, 4)
+    assert r["full_eaf_same_patients"] and r["full_eaf_same_slides"] and r["full_eaf_same_split"] and tb.audit_ok(rows)
+    other = tb.split_audit_rows("t__u", 43, [(0, tr, te)], [(0, np.arange(0, 6), np.arange(8, 12))], keys, keys)
+    assert not other[0]["full_eaf_same_split"] and not tb.audit_ok(other)
+
+
+# ------------------------------------------------------ repeated-CV bootstrap
+
+
+def _synth(n_pat=80, per=2, seeds=3, shift=0.0, rs=0):
+    rng = np.random.default_rng(rs)
+    n = n_pat * per
+    y = np.array([(i // per) % 2 for i in range(n)])
+    pats = np.array([f"p{i // per}" for i in range(n)], dtype=object)
+    base = 0.5 * y + rng.normal(0, 0.3, (seeds, n))
+    a = 1 / (1 + np.exp(-(base + rng.normal(0, 0.05, (seeds, n)))))
+    b = 1 / (1 + np.exp(-(base + shift * y + rng.normal(0, 0.05, (seeds, n)))))
+    return y, pats, a, b
+
+
+def test_weighted_metrics_match_sklearn_on_integer_weights():
+    from sklearn.metrics import average_precision_score, balanced_accuracy_score, f1_score, roc_auc_score
+    from src.wsi_pipeline.repeated_cv_bootstrap import weighted_metrics
+    rng = np.random.default_rng(1)
+    y = rng.integers(0, 2, 60)
+    s = np.round(rng.random(60), 1)               # heavy ties
+    w = rng.integers(0, 4, (3, 60)).astype(float)
+    got = weighted_metrics(y, s, w)
+    for b in range(3):
+        idx = np.repeat(np.arange(60), w[b].astype(int))
+        p = (s[idx] >= 0.5).astype(int)
+        assert got["auroc"][b] == pytest.approx(roc_auc_score(y[idx], s[idx]))
+        assert got["auprc"][b] == pytest.approx(average_precision_score(y[idx], s[idx]))
+        assert got["balanced_accuracy"][b] == pytest.approx(balanced_accuracy_score(y[idx], p))
+        assert got["macro_f1"][b] == pytest.approx(f1_score(y[idx], p, average="macro", labels=[0, 1], zero_division=0))
+
+
+def test_repeated_cv_zero_delta_on_equal_scores():
+    y, pats, a, _ = _synth()
+    res = tb.paired_delta_repeated_cv_patient_clustered(y, pats, a, a.copy(), n_bootstrap=300)
+    for m, r in res.items():
+        assert r.delta_mean == 0 and r.ci_low == 0 and r.ci_high == 0 and r.n_seeds == 3, m
+
+
+def test_repeated_cv_ci_covers_known_delta():
+    y, pats, a, b = _synth(n_pat=150, shift=1.0)
+    from sklearn.metrics import roc_auc_score
+    true_delta = np.mean([roc_auc_score(y, b[s]) - roc_auc_score(y, a[s]) for s in range(3)])
+    r = tb.paired_delta_repeated_cv_patient_clustered(y, pats, a, b, n_bootstrap=1000)["auroc"]
+    assert r.delta_mean == pytest.approx(true_delta) and r.delta_mean > 0.02
+    assert r.ci_low <= true_delta <= r.ci_high and r.ci_low > 0     # clearly positive shift is detected
+    assert r.n_valid == 1000 and r.sd_delta_across_seeds >= 0
+
+
+def test_repeated_cv_shares_one_draw_across_seeds():
+    """If every seed carries identical scores, averaging over seeds with ONE shared draw
+    must reproduce the single-seed bootstrap exactly (independent draws per seed would shrink the CI)."""
+    y, pats, a, b = _synth(seeds=1, shift=0.5)
+    one = tb.paired_delta_repeated_cv_patient_clustered(y, pats, a, b, n_bootstrap=400, seed=7, return_replicates=True)["auroc"]
+    rep = tb.paired_delta_repeated_cv_patient_clustered(y, pats, np.repeat(a, 5, 0), np.repeat(b, 5, 0), n_bootstrap=400, seed=7,
+                                                       return_replicates=True)["auroc"]
+    assert rep.n_seeds == 5 and np.allclose(rep.replicate_deltas, one.replicate_deltas)
+    assert (rep.ci_low, rep.ci_high) == pytest.approx((one.ci_low, one.ci_high))
+
+
+def test_draw_patient_weights_are_multinomial_counts():
+    from src.wsi_pipeline.repeated_cv_bootstrap import draw_patient_weights
+    W = draw_patient_weights(25, 100, np.random.default_rng(0))
+    assert W.shape == (100, 25) and (W.sum(1) == 25).all()
+
+
+def test_repeated_cv_scales_26_tasks_x_5_seeds_quickly():
+    import time
+    y, pats, a, b = _synth(n_pat=300, per=2, seeds=5, shift=0.2)
+    t = time.time()
+    tb.paired_delta_repeated_cv_patient_clustered(y, pats, a, b, n_bootstrap=2000)
+    assert (time.time() - t) * 26 < 600
+
+
+def test_marker_semantics_tiers_and_task_meta():
+    y, pats, a, b = _synth(n_pat=40, seeds=2, shift=0.5)
+    rows = []
+    for s in range(2):
+        for rep, sc in (("full", a), ("eaf", b)):
+            rows += [{"task_id": "t__u", "family": "molecular", "cohort": "C", "representation": rep, "seed": 42 + s, "fold": i % 5,
+                      "slide_id": f"s{i}", "patient_id": pats[i], "y_true": int(y[i]), "y_score": float(sc[s][i])} for i in range(len(y))]
+    meta = {"t__u": {"family": "molecular", "cohorts": "C", "eligibility": "secondary_low_power"}}
+    task_rows, delta_rows, _ = tb.repeated_cv_result_rows(rows, "full", "eaf", meta, n_bootstrap=100)
+    assert {(r["metric"], r["metric_tier"]) for r in delta_rows} == {
+        ("auroc", "primary"), ("auprc", "primary"), ("balanced_accuracy", "secondary"), ("macro_f1", "secondary")}
+    assert all(r["eligibility"] == "secondary_low_power" and r["n_seeds"] == 2 and r["n_patients"] == 40 for r in delta_rows)
+    assert len(task_rows) == 8 and {r["n_seeds"] for r in task_rows} == {2}
+
+
+def test_family_macro_average_scopes_and_no_cross_family_mean():
+    def dr(task, fam, elig, delta, metric="auroc"):
+        return {"task_id": task, "family": fam, "eligibility": elig, "representation_a": "full", "representation_b": "eaf",
+                "metric": metric, "delta_mean": delta}
+    rows = [dr("a", "molecular", "primary", 0.02), dr("b", "molecular", "primary", 0.04),
+            dr("c", "molecular", "secondary_low_power", -0.30), dr("d", "morphology", "primary", -0.1)]
+    out = {(r["family"], r["scope"]): r for r in tb.family_macro_summary_rows(rows)}
+    assert out[("molecular", "primary")]["n_tasks"] == 2 and out[("molecular", "primary")]["macro_mean_delta"] == pytest.approx(0.03)
+    assert out[("molecular", "primary+secondary")]["n_tasks"] == 3
+    assert out[("molecular", "primary+secondary")]["macro_mean_delta"] == pytest.approx((0.02 + 0.04 - 0.30) / 3)
+    assert out[("morphology", "primary")]["macro_mean_delta"] == pytest.approx(-0.1)
+    assert {r["family"] for r in tb.family_macro_summary_rows(rows)} == {"molecular", "morphology"}   # no pooled row
+    assert all(r["descriptive"] is True and "p_value" not in r for r in out.values())
