@@ -94,7 +94,7 @@ def test_paired_delta_uses_patient_clusters_and_checks_identity():
     bad = rng.normal(0, 1, len(y))
     rows = _rows("full", bad, patients, y) + _rows("eaf", good, patients, y)
     d = tb.paired_delta_rows(rows, "full", "eaf", n_bootstrap=200)
-    assert {r["metric"] for r in d} == {"auroc", "auprc"}
+    assert {r["metric"] for r in d} == {"auroc", "auprc", "balanced_accuracy", "macro_f1"}
     auroc = next(r for r in d if r["metric"] == "auroc")
     assert auroc["delta"] > 0 and auroc["ci_low"] <= auroc["delta"] <= auroc["ci_high"] + 1e-9
     assert auroc["n_slides"] == 2 * n_pat and auroc["n_patients"] == n_pat  # patients, not slides, are the units
@@ -119,3 +119,17 @@ def test_result_dir_never_overwrites(tmp_path):
     assert d.is_dir()
     with pytest.raises(FileExistsError):
         tb.new_result_dir(tmp_path, "tcga_wsi_v1", "full_vs_x", "T1")
+
+
+def test_clustered_bootstrap_supports_threshold_metrics():
+    import numpy as np
+    from src.wsi_pipeline.paired_comparison import SlidePrediction, paired_delta_metric_patient_clustered
+
+    rng = np.random.default_rng(0)
+    rows = []
+    for i in range(120):
+        y = i % 2
+        rows.append(SlidePrediction(f"s{i}", f"p{i // 2}", y, float(0.8 * y + 0.1 + rng.normal(0, 0.05)), 0.5))
+    for metric in ("balanced_accuracy", "macro_f1"):
+        r = paired_delta_metric_patient_clustered(rows, metric=metric, n_bootstrap=200)
+        assert r.delta < -0.3 and r.ci_low <= r.delta <= r.ci_high

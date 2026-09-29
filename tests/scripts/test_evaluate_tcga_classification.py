@@ -73,7 +73,7 @@ def test_full_run_outputs_and_pairing(tmp_path):
     assert all(len(v) == 1 for v in pat_folds.values())
     d = read("paired_deltas.csv")
     assert {"task_id", "family", "representation_a", "representation_b", "metric", "delta", "ci_low", "ci_high", "n_slides", "n_patients"} <= set(d[0])
-    assert {r["metric"] for r in d} == {"auroc", "auprc"} and d[0]["representation_a"] == "full"
+    assert {r["metric"] for r in d} == {"auroc", "auprc", "balanced_accuracy", "macro_f1"} and d[0]["representation_a"] == "full"
     assert {m["metric"] for m in read("metrics_long.csv")} >= {"auroc", "auprc", "balanced_accuracy", "macro_f1", "prevalence"}
     fam = read("family_summary.csv")
     assert {f["family"] for f in fam} == {"molecular"} and fam[0]["n_tasks"] == "1"

@@ -66,6 +66,22 @@ def _auprc(y_true: np.ndarray, y_score: np.ndarray) -> float:
     return float(average_precision_score(y_true, y_score))
 
 
+def _balanced_accuracy(y_true: np.ndarray, y_score: np.ndarray, threshold: float = 0.5) -> float:
+    from sklearn.metrics import balanced_accuracy_score
+
+    return float(balanced_accuracy_score(y_true, (y_score >= threshold).astype(int)))
+
+
+def _macro_f1(y_true: np.ndarray, y_score: np.ndarray, threshold: float = 0.5) -> float:
+    from sklearn.metrics import f1_score
+
+    return float(f1_score(y_true, (y_score >= threshold).astype(int), average="macro", labels=[0, 1], zero_division=0))
+
+
+# Threshold metrics use a fixed 0.5 cut on the predicted probability (no tuning).
+CLUSTERED_METRICS = {"auroc": _auroc, "auprc": _auprc, "balanced_accuracy": _balanced_accuracy, "macro_f1": _macro_f1}
+
+
 @dataclass(frozen=True)
 class DeltaMetricResult:
     metric: str
@@ -162,9 +178,9 @@ def paired_delta_metric_patient_clustered(
     This is a new function, not a change to `paired_delta_metric` above:
     that function's contract (one row per patient, patient IS the
     observation) is left untouched for any existing caller."""
-    if metric not in ("auroc", "auprc"):
+    if metric not in CLUSTERED_METRICS:
         raise ValueError(f"unsupported metric={metric!r}")
-    fn = _auroc if metric == "auroc" else _auprc
+    fn = CLUSTERED_METRICS[metric]
 
     if not predictions:
         raise PairedComparisonError("paired_delta_metric_patient_clustered requires at least one prediction row")

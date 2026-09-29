@@ -38,7 +38,7 @@ COVERAGE_FIELDS = (
     "task_id", "family", "representation_a", "representation_b", "n_labeled", "n_with_a", "n_with_b", "n_paired",
     "n_dropped_a_only", "n_dropped_b_only", "n_patients", "status", "reason",
 )
-DELTA_METRICS = ("auroc", "auprc")
+DELTA_METRICS = ("auroc", "auprc", "balanced_accuracy", "macro_f1")
 
 
 class TcgaBenchmarkError(ValueError):
