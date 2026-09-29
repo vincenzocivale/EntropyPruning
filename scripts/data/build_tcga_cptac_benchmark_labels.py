@@ -17,11 +17,16 @@ MPP-valid slide for each TCGA cohort (manifests/<PROJECT>_custom_list_of_wsis.cs
 """
 from __future__ import annotations
 
+import argparse
 import csv
+import subprocess
 import sys
 from pathlib import Path
 
-import requests
+try:  # network only needed for the standard (API) mode; harmonization reads the cached JSON
+    import requests
+except ImportError:  # pragma: no cover
+    requests = None
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
@@ -109,7 +114,43 @@ def write_task(project: str, task: str, slide_to_label: dict[str, int]) -> None:
     print(f"  {project}/{task}.csv: {len(slide_to_label)} labeled slides")
 
 
-def main() -> int:
+def harmonize_main(args: argparse.Namespace) -> int:
+    """CPTAC-harmonized TCGA labels for the six external tasks -> NEW root (standard labels are only read)."""
+    from src.wsi_pipeline import tcga_label_harmonization as th
+
+    std_root = _labels_root()
+    out_root = Path(args.harmonized_root) if args.harmonized_root else std_root / th.HARMONIZED_DIRNAME
+    cache_dir = Path(args.cache_dir) if args.cache_dir else StoreLayout.from_root().root / "sources" / "cptac_molecular" / "tcga_cbioportal"
+    cohorts = sorted({c for c, _ in th.PAIRS})
+    slides_of = {c: load_audited_slides(c) for c in cohorts}
+    try:
+        sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=Path(__file__).resolve().parents[2], capture_output=True,
+                             text=True, check=True).stdout.strip()
+    except Exception:
+        sha = None
+    prov = th.build_harmonized(slides_of=slides_of, cache_dir=cache_dir, standard_root=std_root, out_root=out_root, git_sha=sha)
+    for key, e in prov["tasks"].items():
+        old = e["old"]["patients_neg_pos"] if e.get("old") else None
+        print(f"{key}: slides {e['new']['n_slides']} patients {e['new']['n_patients']} neg/pos {e['new']['patients_neg_pos']} "
+              f"(standard {old}) flipped={e['n_labels_flipped']} dropped_unsequenced={e['n_dropped_unsequenced']}")
+    print(f"wrote {out_root} (provenance sha256 {th.provenance_sha(out_root)})")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--harmonize-cptac", action="store_true",
+                    help="build ONLY the CPTAC-harmonized TCGA labels of the six external tasks from the cached cBioPortal JSON "
+                         "into a new root (no network; the standard label files are never written)")
+    ap.add_argument("--cache-dir", default=None, help="cached cBioPortal JSON dir (default $EAF_WSI_ROOT/sources/cptac_molecular/tcga_cbioportal)")
+    ap.add_argument("--harmonized-root", default=None, help="output root (default <labels-root>/tcga_v1_cptac_harmonized)")
+    args = ap.parse_args(argv)
+    if args.harmonize_cptac:
+        return harmonize_main(args)
+    return standard_main()
+
+
+def standard_main() -> int:
     for project, study in STUDIES.items():
         print(f"=== {project} ({study}) ===")
         slide_to_patient = load_audited_slides(project)
