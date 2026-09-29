@@ -249,6 +249,46 @@ blockers = []
 [experiments.hest_biological_conch15_titan]
 family = "wsi_eaf"
 stage = "evaluation"
+# ---- TCGA downstream-only benchmarks (never used for EAF training/selection) ----
+# Configs (keep15/keep20/keep10) are frozen from HISTAI val_loss only.
+[experiments.tcga_wsi_classification_v1]
+family = "wsi_eaf"
+stage = "evaluation"
+status = "ready"
+dataset_id = "tcga_v1"
+tile_encoder = "conch_v15"
+wsi_encoder = "titan"
+description = "TCGA classification benchmark tcga_wsi_v1 (morphology/molecular/clinicopathological), Full vs EAF on identical slides and patient-disjoint splits. Downstream only. Needs EAF WSI embeddings under caches/wsi_eaf/tcga_v1/<variant>; not built yet. Launch: scripts/evaluation/evaluate_tcga_classification.py."
+blockers = ["EAF WSI embeddings for TCGA are not materialized (only Full TITAN cache exists)."]
+
+[experiments.tcga_wsi_classification_v1.variants.full_vs_eaf_keep15]
+[experiments.tcga_wsi_classification_v1.variants.full_vs_eaf_keep20]
+[experiments.tcga_wsi_classification_v1.variants.full_vs_eaf_keep10]
+
+[experiments.tcga_wsi_compute_frontier_v1]
+family = "wsi_eaf"
+stage = "evaluation"
+status = "blocked"
+dataset_id = "tcga_v1"
+tile_encoder = "conch_v15"
+wsi_encoder = "titan"
+description = "Compute/performance frontier: compute retained / throughput / runtime vs delta performance for Full, EAF keep20/15/10 (scripts/evaluation/tcga_compute_frontier.py). Downstream only."
+blockers = ["keep20/keep10 have no WSI-EAF checkpoint; efficiency benchmark measurements not produced; classification results needed."]
+
+[experiments.tcga_wsi_compute_frontier_v1.variants.frontier]
+
+[experiments.tcga_wsi_survival_v1]
+family = "wsi_eaf"
+stage = "evaluation"
+status = "blocked"
+dataset_id = "tcga_v1"
+tile_encoder = "conch_v15"
+wsi_encoder = "titan"
+description = "TCGA patient-level survival (OS/PFI) Full vs EAF, Harrell/Uno C-index and IBS (scripts/evaluation/evaluate_tcga_survival.py). Downstream only."
+blockers = ["No OS/PFI clinical table on disk (TCGA-CDR needed).", "EAF WSI embeddings for TCGA are not materialized."]
+
+[experiments.tcga_wsi_survival_v1.variants.os_pfi]
+
 status = "ready"
 dataset_id = "hest_biology_hest1k_breast_v1"
 tile_encoder = "conch_v15"

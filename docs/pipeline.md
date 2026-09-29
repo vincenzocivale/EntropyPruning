@@ -253,6 +253,69 @@ This confirms the protocol runs correctly, not that the representation generaliz
 one task, baseline-only, no pruned-checkpoint comparison yet. The full 31-task-equivalent
 run (all `--task`s, baseline + pruned checkpoints) has not been launched.
 
+## 8b. TCGA WSI benchmark (evaluation only)
+
+TCGA is never used for EAF training, distillation or config selection; keep15/20/10
+and source layers are frozen from HISTAI validation loss. Run from the repo root in
+`eaf_env` with `EAF_WSI_ROOT` set. Experiment IDs: `tcga_wsi_classification_v1`,
+`tcga_wsi_compute_frontier_v1`, `tcga_wsi_survival_v1`.
+
+**Audit (read-only; writes `$EAF_WSI_ROOT/results/audits/tcga/`):**
+
+```bash
+python scripts/evaluation/audit_tcga_wsi.py
+```
+
+Reports, per BRCA/COAD/READ/STAD/LUAD/LUSC: raw slides, manifests, full TITAN cache,
+Tile-EAF caches, WSI-EAF checkpoints/caches, patients, and per-task N slides/patients,
+class counts, prevalence and missing embeddings, plus disk-vs-`tasks.toml` discrepancies.
+EAF WSI embeddings for TCGA are not cached; they must be produced by running the
+WSI-EAF checkpoints on `caches/tile_eaf/tcga_v1/conch_v15__pruned_src02_keep15`.
+
+**Classification (`configs/registry/tcga_benchmark.toml`, benchmark `tcga_wsi_v1`):**
+families morphology (NSCLC subtype), molecular (MSI, KRAS, BRAF, PIK3CA, EGFR, STK11,
+TP53), clinicopathological (N, M, sidedness). Full vs EAF on the intersection of slides
+with identical patient-grouped folds (hard error on patient leakage).
+
+```bash
+python scripts/evaluation/evaluate_tcga_classification.py --representation eaf_keep15 --dry-run
+python scripts/evaluation/evaluate_tcga_classification.py --representation eaf_keep15 --seeds 42 43 44 --n-bootstrap 2000
+```
+
+Outputs in `results/wsi_evaluation/tcga_classification/tcga_wsi_v1/<ts>__full_vs_<rep>/`:
+`predictions.csv`, `metrics_long.csv` (AUROC, AUPRC, balanced accuracy, macro-F1,
+prevalence), `paired_deltas.csv` (EAF - Full, patient-clustered bootstrap CI for
+AUROC/AUPRC), `family_summary.csv` (per family, no flat mean), `coverage.csv`,
+`skipped_tasks.csv`. Under-powered tasks are skipped with an explicit reason.
+
+**Compute frontier:**
+
+```bash
+python scripts/evaluation/tcga_compute_frontier.py --out-dir $EAF_WSI_ROOT/results/tcga_frontier/dryrun --dry-run
+python scripts/evaluation/tcga_compute_frontier.py \
+  --paired-deltas <cls_out>/paired_deltas.csv --family-summary <cls_out>/family_summary.csv \
+  --survival-paired-deltas <surv_out>/paired_deltas.csv \
+  --measurements $EAF_WSI_ROOT/results/efficiency/wsi_efficiency_v1/per_slide_metrics.csv \
+  --out-dir $EAF_WSI_ROOT/results/tcga_frontier/v1 --plot
+```
+
+Writes `frontier.csv`/`frontier.json`. Configs outside `configs/registry/checkpoints.toml`
+are refused; configs without a checkpoint are `missing_checkpoint`; unmeasured
+throughput/runtime are null with a reason.
+
+**Survival (OS/PFI):** needs a real clinical table (TCGA-CDR).
+
+```bash
+python scripts/evaluation/evaluate_tcga_survival.py --clinical-file <TCGA-CDR.csv> --dry-run
+python scripts/evaluation/evaluate_tcga_survival.py --clinical-file <TCGA-CDR.csv> \
+  --endpoints OS PFI --representations full eaf_keep20 eaf_keep15 eaf_keep10 --folds 5 --seed 42
+```
+
+Patient-level (mean of tumour-slide embeddings), patient-disjoint CV, L2-Cox head;
+Harrell C, Uno C, IPCW integrated Brier; paired delta with patient bootstrap. Outputs in
+`results/wsi_evaluation/tcga_survival_v1/<run_id>/` incl. `skipped.csv` with reasons
+(`clinical_data_missing`, `insufficient_events`, `embeddings_missing`, ...).
+
 ## 9. HISTAI + biological extension
 
 Keep this as a separate manifest/corpus ID and run the exact same four training
