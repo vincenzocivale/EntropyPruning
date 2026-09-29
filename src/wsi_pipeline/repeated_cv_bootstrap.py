@@ -13,8 +13,10 @@ matrices). Point estimates use the original (non-resampled) data.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Sequence
+import hashlib
+import zlib
+from dataclasses import dataclass, field
+from typing import Any, Hashable, Mapping, Sequence
 
 import numpy as np
 
@@ -154,3 +156,107 @@ def paired_delta_repeated_cv_patient_clustered(
             replicate_deltas=d if return_replicates else None,
         )
     return results
+
+
+# ---------------------------------------------------------------------------
+# JOINT cohort-patient bootstrap (macro / biological-group summaries)
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class JointTaskInput:
+    """One (task, classifier) unit. `cohort` = test cohort; tasks of the same cohort share patients."""
+    key: Hashable
+    cohort: str
+    y: np.ndarray
+    patients: np.ndarray
+    scores_a: np.ndarray     # (S, n)
+    scores_b: np.ndarray     # (S, n)
+
+
+@dataclass
+class JointBootstrapResult:
+    # (key, metric) -> (B,) seed-averaged delta per replicate; NaN where the task's resample has one class
+    deltas: dict[tuple[Hashable, str], np.ndarray]
+    shared_draw_verified: bool
+    cohort_patients: dict[str, list[str]]
+    draws: dict[str, np.ndarray] | None = None       # cohort -> (B, P_cohort) multiplicities (only if return_draws)
+    draw_digests: dict[str, str] = field(default_factory=dict)
+
+
+def _cohort_rng(seed: int, cohort: str, cohort_seeds: Mapping[str, int] | None) -> np.random.Generator:
+    if cohort_seeds is not None and cohort in cohort_seeds:
+        return np.random.default_rng(int(cohort_seeds[cohort]))
+    return np.random.default_rng(np.random.SeedSequence([int(seed), zlib.crc32(cohort.encode())]))
+
+
+def joint_cohort_patient_bootstrap(
+    items: Sequence[JointTaskInput], *, metrics: Sequence[str] = METRICS, n_bootstrap: int = 2000, seed: int = 42,
+    chunk: int = 500, cohort_seeds: Mapping[str, int] | None = None, return_draws: bool = False,
+) -> JointBootstrapResult:
+    """ONE patient resample per test cohort and replicate, shared by every task (and classifier) of that
+    cohort, by both representations and by all seeds. Per-item metric delta (b - a) is averaged over seeds
+    within the replicate, exactly as `paired_delta_repeated_cv_patient_clustered`. Different cohorts use
+    independent draws. With `cohort_seeds={cohort: seed}` and a single-task cohort the draws (and hence the
+    replicate deltas) are bit-identical to that function called with the same seed."""
+    for m in metrics:
+        if m not in METRICS:
+            raise ValueError(f"unsupported metric={m!r}")
+    by_cohort: dict[str, list[JointTaskInput]] = {}
+    for it in items:
+        by_cohort.setdefault(it.cohort, []).append(it)
+    prep: dict[Hashable, tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
+    universe: dict[str, list[str]] = {}
+    for c, its in by_cohort.items():
+        universe[c] = sorted({str(p) for it in its for p in it.patients})
+        pos = {p: i for i, p in enumerate(universe[c])}
+        for it in its:
+            y = np.asarray(it.y).astype(int)
+            sa, sb = np.atleast_2d(np.asarray(it.scores_a, float)), np.atleast_2d(np.asarray(it.scores_b, float))
+            if sa.shape != sb.shape or sa.shape[1] != len(y) or len(it.patients) != len(y):
+                raise PairedComparisonError("scores_a/scores_b must be (n_seeds, n_slides) matching y and patients")
+            if not np.isfinite(sa).all() or not np.isfinite(sb).all():
+                raise PairedComparisonError("non-finite y_score")
+            if len(set(y.tolist())) < 2:
+                raise PairedComparisonError("joint bootstrap requires both classes in the original data of every task")
+            cols = np.array([pos[str(p)] for p in it.patients], dtype=int)
+            prep[it.key] = (y, cols, np.stack([sa, sb]))
+    rngs = {c: _cohort_rng(seed, c, cohort_seeds) for c in by_cohort}
+    reps: dict[tuple[Hashable, str], list[np.ndarray]] = {(it.key, m): [] for it in items for m in metrics}
+    draws: dict[str, list[np.ndarray]] = {c: [] for c in by_cohort}
+    digests: dict[str, "hashlib._Hash"] = {c: hashlib.sha256() for c in by_cohort}
+    verified = True
+    for lo in range(0, n_bootstrap, chunk):
+        B = min(chunk, n_bootstrap - lo)
+        for c, its in by_cohort.items():
+            counts = draw_patient_weights(len(universe[c]), B, rngs[c])       # ONE draw for the whole cohort
+            digests[c].update(counts.tobytes())
+            if return_draws:
+                draws[c].append(counts)
+            seen = np.full_like(counts, np.nan)
+            for it in its:
+                y, cols, sc = prep[it.key]
+                W = counts[:, cols]
+                # independent check: multiplicities of a patient identical in every task that contains it
+                up, first = np.unique(cols, return_index=True)
+                pw = W[:, first]
+                prev = seen[:, up]
+                m_ = ~np.isnan(prev)
+                if m_.any() and not np.array_equal(prev[m_], pw[m_]):
+                    verified = False
+                seen[:, up] = pw
+                if not np.array_equal(pw, counts[:, up]):
+                    verified = False
+                acc = {m: np.zeros(B) for m in metrics}
+                for s in range(sc.shape[1]):
+                    ma = weighted_metrics(y, sc[0, s], W, metrics)
+                    mb = weighted_metrics(y, sc[1, s], W, metrics)
+                    for m in metrics:
+                        acc[m] += mb[m] - ma[m]
+                for m in metrics:
+                    reps[(it.key, m)].append(acc[m] / sc.shape[1])
+    return JointBootstrapResult(
+        deltas={k: (np.concatenate(v) if v else np.empty(0)) for k, v in reps.items()},
+        shared_draw_verified=verified, cohort_patients=universe,
+        draws={c: np.concatenate(v) for c, v in draws.items()} if return_draws else None,
+        draw_digests={c: h.hexdigest() for c, h in digests.items()})

@@ -401,3 +401,121 @@ def test_vanished_embedding_aborts(tmp_path):
         eb.execute_run(cfg, [plan], [], [], out_dir=rd, rep_a="full", rep_b="eaf_keep15", classifiers=("logreg",), seeds=(42,),
                        n_bootstrap=10, res_a=ra, res_b=rb, load_embedding=lambda d, s: None if s == victim else base(d, s), head_fit=None)
     assert (rd / "RUN_ABORTED.json").exists()
+
+
+# ------------------------------------------------------------ joint cohort bootstrap
+
+from src.wsi_pipeline.repeated_cv_bootstrap import (  # noqa: E402
+    JointTaskInput, joint_cohort_patient_bootstrap, paired_delta_repeated_cv_patient_clustered)
+
+
+def _task(rng, patients, y=None, n_seeds=2, gain=0.15, noise=0.25):
+    """Two slides per patient; scores of a (Full) and b (EAF) with a patient-level shared effect."""
+    pats = np.repeat(np.asarray(patients, dtype=object), 2)
+    if y is None:
+        yp = rng.integers(0, 2, len(patients))
+        yp[:2] = (0, 1)
+        y = np.repeat(yp, 2)
+    base = 0.5 + 0.2 * (y - 0.5) + noise * rng.normal(size=(n_seeds, len(y)))
+    sa = np.clip(base, 0.01, 0.99)
+    sb = np.clip(base + gain * (y - 0.5) * rng.normal(1, 1, size=(1, len(y))), 0.01, 0.99)
+    return y, pats, sa, sb
+
+
+def _items():
+    rng = np.random.default_rng(3)
+    lu = [f"LU{i:03d}" for i in range(40)]
+    co = [f"CO{i:03d}" for i in range(40)]
+    it = []
+    for k, (cohort, pats) in enumerate((("CPTAC-LUAD", lu), ("CPTAC-LUAD", lu), ("CPTAC-LUAD", lu), ("CPTAC-COAD", co), ("CPTAC-COAD", co))):
+        y, p, sa, sb = _task(rng, pats)
+        it.append(JointTaskInput((f"t{k}", "mlp"), cohort, y, p, sa, sb))
+    return it
+
+
+def test_joint_tasks_of_same_cohort_share_draw_different_cohorts_do_not():
+    items = _items()
+    res = joint_cohort_patient_bootstrap(items, n_bootstrap=60, seed=7, chunk=25, return_draws=True)
+    assert res.shared_draw_verified
+    luad, coad = res.draws["CPTAC-LUAD"], res.draws["CPTAC-COAD"]
+    assert luad.shape == (60, 40) and (luad.sum(1) == 40).all()
+    assert not np.array_equal(luad, coad)                     # independent draw per cohort (same size, different draws)
+    # resampled patient index multisets identical across the 3 LUAD tasks: recover them from the task weights
+    for it in items[:3]:
+        _, pidx = np.unique(it.patients, return_inverse=True)
+        per_slide = luad[:, pidx]
+        assert np.array_equal(per_slide[:, ::2], luad)         # each patient's slide weight == cohort multiplicity
+    # the replicate deltas of two tasks with IDENTICAL data under one shared draw are identical
+    a = JointTaskInput(("x", "mlp"), "C", *(lambda t: (t[0], t[1], t[2], t[3]))(_task(np.random.default_rng(1), list("abcdefghijklmnopqrst"))))
+    b = JointTaskInput(("y", "mlp"), "C", a.y, a.patients, a.scores_a, a.scores_b)
+    r = joint_cohort_patient_bootstrap([a, b], n_bootstrap=40, seed=5)
+    assert np.array_equal(r.deltas[(("x", "mlp"), "auroc")], r.deltas[(("y", "mlp"), "auroc")], equal_nan=True)
+
+
+def test_joint_task_level_ci_identical_to_legacy_function():
+    rng = np.random.default_rng(11)
+    y, p, sa, sb = _task(rng, [f"P{i:03d}" for i in range(50)], n_seeds=3)
+    old = paired_delta_repeated_cv_patient_clustered(y, p, sa, sb, n_bootstrap=300, seed=42, return_replicates=True)
+    # same seed, task-only draw: bit-identical replicate deltas
+    new = joint_cohort_patient_bootstrap([JointTaskInput(("t", "mlp"), "C", y, p, sa, sb)], n_bootstrap=300, seed=42,
+                                         cohort_seeds={"C": 42})
+    for m, r in old.items():
+        d = new.deltas[(("t", "mlp"), m)]
+        d = d[np.isfinite(d)]
+        np.testing.assert_allclose(d, r.replicate_deltas, rtol=0, atol=1e-12)
+        np.testing.assert_allclose(np.percentile(d, [2.5, 97.5]), [r.ci_low, r.ci_high], atol=1e-12)
+    # and the shipped task-level rows are still produced by the legacy function (definition unchanged)
+    src = open(eb.__file__).read()
+    assert "res = paired_delta_repeated_cv_patient_clustered(y, pats, sa, sb" in src
+
+
+def test_joint_macro_ci_wider_than_independent_with_shared_patient_noise():
+    rng = np.random.default_rng(5)
+    pats = [f"P{i:03d}" for i in range(60)]
+    y, p, sa, sb = _task(rng, pats, n_seeds=2, gain=0.6, noise=0.05)
+    k = 4                                                      # 4 tasks on the SAME patients with the same patient-level noise
+    items = [JointTaskInput((f"t{i}", "mlp"), "C", y, p, sa, sb) for i in range(k)]
+    B = 1500
+    res = joint_cohort_patient_bootstrap(items, n_bootstrap=B, seed=1)
+    rows = [{"task_id": f"t{i}", "classifier": "mlp", "metric": "auroc", "mean_a": .5, "mean_b": .6, "delta_mean": .1} for i in range(k)]
+    joint = {(f"t{i}", "mlp", "auroc"): res.deltas[((f"t{i}", "mlp"), "auroc")] for i in range(k)}
+    indep = {}
+    for i in range(k):
+        r = paired_delta_repeated_cv_patient_clustered(y, p, sa, sb, metrics=("auroc",), n_bootstrap=B, seed=100 + i, return_replicates=True)
+        indep[(f"t{i}", "mlp", "auroc")] = r["auroc"].replicate_deltas
+    g = {f"t{i}": "G" for i in range(k)}
+    mj = {r["macro_type"]: r for r in eb.macro_summary_rows(rows, g, joint_replicates=joint)}
+    mi = {r["macro_type"]: r for r in eb.macro_summary_rows(rows, g, replicates=indep)}
+    for mtype in ("per_task_equal", "per_biological_group"):
+        wj = mj[mtype]["ci_high"] - mj[mtype]["ci_low"]
+        wi = mi[mtype]["ci_high"] - mi[mtype]["ci_low"]
+        assert wj >= wi and wj > 1.5 * wi                      # ~2x for k=4 fully shared noise
+    r0 = mj["per_task_equal"]
+    assert r0["ci_method"] == "joint_cohort_patient_bootstrap" and r0["bootstrap_joint_ok"] is True
+    assert r0["n_bootstrap_valid"] + r0["n_bootstrap_dropped"] == B
+    assert mi["per_task_equal"]["ci_method"] != "joint_cohort_patient_bootstrap"
+
+
+def test_joint_single_class_replicates_dropped_or_fallback():
+    nan = np.nan
+    a = np.array([0.1, nan, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9] * 20)     # 10% invalid -> fallback
+    b = np.arange(200, dtype=float) / 200
+    j = eb._joint_ci([a, b])
+    assert j["n_any_invalid"] == 20                                # 10% of replicates have an invalid task
+    assert j["rule"].startswith("mean_over_valid_tasks")           # >5%: documented fallback
+    assert j["n_valid"] == 200 and j["n_dropped"] == 0
+    a2 = np.where(np.arange(200) % 50 == 1, nan, 0.3)              # 4 invalid replicates = 2%
+    j2 = eb._joint_ci([a2, b])
+    assert j2["rule"] == "drop_whole_replicate" and j2["n_dropped"] == 4 and j2["n_valid"] == 196
+    # end to end: one tiny cohort where single-class resamples occur; never NaN leaks into the CI
+    rng = np.random.default_rng(0)
+    y = np.repeat([0, 1, 1, 1], 2)
+    p = np.repeat(np.array(["a", "b", "c", "d"], dtype=object), 2)
+    it = JointTaskInput(("t", "mlp"), "C", y, p, rng.random((2, 8)), rng.random((2, 8)))
+    res = joint_cohort_patient_bootstrap([it], n_bootstrap=400, seed=2)
+    d = res.deltas[(("t", "mlp"), "auroc")]
+    assert np.isnan(d).sum() > 0                                   # P(all draws positive)=0.42 > 0
+    rows = [{"task_id": "t", "classifier": "mlp", "metric": "auroc", "mean_a": .5, "mean_b": .5, "delta_mean": 0.}]
+    m = eb.macro_summary_rows(rows, {"t": "G"}, joint_replicates={("t", "mlp", "auroc"): d})
+    r = m[0]
+    assert r["n_bootstrap_dropped"] == int(np.isnan(d).sum()) and np.isfinite(r["ci_low"]) and np.isfinite(r["ci_high"])

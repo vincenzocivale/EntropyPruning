@@ -96,3 +96,16 @@ def test_macro_footnote_and_exclusions_and_tex_escape(tmp_path):
     assert "per_task_equal" not in tex.replace(r"per\_task\_equal", "")
     t = pd.read_csv(d / "main_table.csv", dtype=str, keep_default_na=False)
     assert t["Task"].str.contains("macro").sum() == 2
+
+
+def test_macro_summary_with_joint_bootstrap_columns(tmp_path):
+    d = _run(tmp_path)
+    ms = pd.read_csv(d / "macro_summary.csv")
+    ms["ci_low"], ms["ci_high"] = .0, .04
+    ms["ci_method"] = "joint_cohort_patient_bootstrap"
+    ms["n_bootstrap_valid"], ms["n_bootstrap_dropped"], ms["bootstrap_joint_ok"] = 2000, 0, True
+    ms.to_csv(d / "macro_summary.csv", index=False)
+    assert mt.main(["--run-dir", str(d)]) == 0
+    t = pd.read_csv(d / "main_table.csv", dtype=str, keep_default_na=False)
+    m = t[t["Task"].str.contains("macro")]
+    assert len(m) == 2 and m["ΔAUROC [95% CI]"].str.contains(r"\[\+0.000, \+0.040\]").all()

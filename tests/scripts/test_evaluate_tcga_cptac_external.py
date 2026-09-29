@@ -109,3 +109,102 @@ def test_unknown_task_and_same_representation_rejected(tmp_path):
         mod.evaluate(mod.build_parser().parse_args(["--data-root", str(root), "--tasks", "nope", "--dry-run"]))
     with pytest.raises(SystemExit):
         mod.evaluate(mod.build_parser().parse_args(["--data-root", str(root), "--representation", "full", "--dry-run"]))
+
+
+# ------------------------------------------------------------ recompute mode
+
+import hashlib  # noqa: E402
+import shutil  # noqa: E402
+
+import pandas as pd  # noqa: E402
+
+_MT_PATH = Path(__file__).resolve().parents[2] / "scripts" / "evaluation" / "make_external_main_table.py"
+
+
+def _tree_hash(d):
+    return {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(Path(d).iterdir())}
+
+
+def _source_run(tmp_path):
+    root, emb = _build(tmp_path)
+    out_root = tmp_path / "scratch"
+    assert mod.evaluate(_args(root, "--out-root", str(out_root)), load_embedding=lambda d, s: emb[s], head_fit=_head) == 0
+    return next((out_root / "external_v1_paper").iterdir()), out_root
+
+
+def _rc(src, out, *extra):
+    return mod.main(["--recompute-summary", str(src), "--out-run-dir", str(out), *extra])
+
+
+def test_full_run_writes_joint_flags_and_macro_columns(tmp_path):
+    src, _ = _source_run(tmp_path)
+    done = json.loads((src / "RUN_COMPLETE.json").read_text())
+    assert done["joint_bootstrap_ok"] is True and done["label_equivalence_ok"] is None
+    ms = pd.read_csv(src / "macro_summary.csv")
+    assert set(ms["ci_method"]) == {"joint_cohort_patient_bootstrap"}
+    assert {"n_bootstrap_valid", "n_bootstrap_dropped", "bootstrap_joint_ok"} <= set(ms.columns)
+    assert (ms["n_bootstrap_valid"] + ms["n_bootstrap_dropped"] == 30).all()
+
+
+def test_recompute_does_not_touch_source_and_reproduces_task_rows(tmp_path):
+    src, out_root = _source_run(tmp_path)
+    before = _tree_hash(src)
+    out = out_root / "external_v1_paper" / "20990101T000000Z__full_vs_eaf_keep15__joint_bootstrap_v2"
+    assert _rc(src, out, "--label-equivalence-ok", "true", "--recompute-reason", "unit") == 0
+    assert _tree_hash(src) == before                                   # source untouched
+    for f in ("predictions.csv", "task_results.csv", "exclusions.csv", "coverage.csv", "external_split_audit.csv", "run_provenance.json",
+              "paired_deltas.csv", "macro_summary.csv", "RUN_COMPLETE.json"):
+        assert (out / f).is_file(), f
+    for f in ("predictions.csv", "task_results.csv", "exclusions.csv", "coverage.csv", "external_split_audit.csv"):
+        assert (out / f).read_bytes() == (src / f).read_bytes()
+    a, b = pd.read_csv(src / "paired_deltas.csv"), pd.read_csv(out / "paired_deltas.csv")
+    pd.testing.assert_frame_equal(a, b, check_exact=False, rtol=1e-9, atol=1e-12)
+    done = json.loads((out / "RUN_COMPLETE.json").read_text())
+    assert done["joint_bootstrap_ok"] is True and done["label_equivalence_ok"] is True
+    prov = json.loads((out / "run_provenance.json").read_text())["recompute"]
+    assert prov["source_run"] == str(src) and prov["recompute_reason"] == "unit" and "git_sha" in prov
+    assert prov["task_level_rows_identical_to_source"] is True and prov["shared_draw_verified"] is True
+    ms = pd.read_csv(out / "macro_summary.csv")
+    assert set(ms["ci_method"]) == {"joint_cohort_patient_bootstrap"} and ms["bootstrap_joint_ok"].all()
+    # main table builder works on the new run dir
+    spec = importlib.util.spec_from_file_location("make_external_main_table_for_test", _MT_PATH)
+    mt = importlib.util.module_from_spec(spec)
+    sys.modules["make_external_main_table_for_test"] = mt
+    spec.loader.exec_module(mt)
+    assert mt.main(["--run-dir", str(out)]) == 0
+    assert (out / "main_table.csv").is_file() and not (src / "main_table.csv").exists()
+
+
+def test_recompute_label_equivalence_default_is_null(tmp_path):
+    src, out_root = _source_run(tmp_path)
+    out = out_root / "r1"
+    assert _rc(src, out) == 0
+    assert json.loads((out / "RUN_COMPLETE.json").read_text())["label_equivalence_ok"] is None
+
+
+def test_recompute_refuses_incomplete_aborted_and_existing_out(tmp_path):
+    src, out_root = _source_run(tmp_path)
+    inc = tmp_path / "inc"
+    shutil.copytree(src, inc)
+    (inc / "RUN_COMPLETE.json").unlink()
+    assert _rc(inc, out_root / "o1") == 2 and not (out_root / "o1").exists()
+    ab = tmp_path / "ab"
+    shutil.copytree(src, ab)
+    (ab / "RUN_ABORTED.json").write_text("{}")
+    assert _rc(ab, out_root / "o2") == 2 and not (out_root / "o2").exists()
+    (out_root / "o3").mkdir()
+    with pytest.raises(FileExistsError):
+        _rc(src, out_root / "o3")
+    assert _rc(src, src) == 2
+
+
+def test_recompute_fails_loudly_if_task_level_rows_differ(tmp_path):
+    src, out_root = _source_run(tmp_path)
+    bad = tmp_path / "bad"
+    shutil.copytree(src, bad)
+    df = pd.read_csv(bad / "paired_deltas.csv")
+    df.loc[df["metric"] == "auroc", "ci_low"] += 0.01
+    df.to_csv(bad / "paired_deltas.csv", index=False)
+    out = out_root / "o4"
+    assert _rc(bad, out) == 2
+    assert (out / "RUN_ABORTED.json").exists() and not (out / "RUN_COMPLETE.json").exists()

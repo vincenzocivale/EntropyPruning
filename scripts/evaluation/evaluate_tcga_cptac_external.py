@@ -14,6 +14,11 @@ Outputs (new dir, never overwritten):
 Examples:
   python scripts/evaluation/evaluate_tcga_cptac_external.py --dry-run
   python scripts/evaluation/evaluate_tcga_cptac_external.py --representation eaf_keep15 --device cuda
+  # no training: re-derive macro_summary.csv with the joint cohort-patient bootstrap from a COMPLETE run
+  python scripts/evaluation/evaluate_tcga_cptac_external.py --recompute-summary <RUN_DIR> --out-run-dir <NEW_DIR>
+
+Macro / biological-group CIs use a JOINT cohort-patient bootstrap (one patient resample per CPTAC cohort per
+replicate, shared by all tasks of the cohort, Full/EAF, seeds and classifiers). Task-level paired CIs are unchanged.
 """
 from __future__ import annotations
 
@@ -75,7 +80,29 @@ def _print_plan(plan: eb.TaskPlan, rep_a: str, rep_b: str) -> None:
     print(f"   -> {'ELIGIBLE' if plan.eligible else 'EXCLUDED: ' + plan.reason}")
 
 
+def _tri(v: str | None):
+    return None if v is None else v.strip().lower() in ("1", "true", "yes")
+
+
+def recompute(args: argparse.Namespace) -> int:
+    if not args.out_run_dir:
+        raise SystemExit("--recompute-summary requires --out-run-dir")
+    cfg = eb.load_config(args.config)
+    try:
+        done = eb.recompute_summary(
+            args.recompute_summary, args.out_run_dir, cfg, reason=args.recompute_reason or eb.DEFAULT_RECOMPUTE_REASON,
+            label_equivalence_ok=_tri(args.label_equivalence_ok), command=" ".join(sys.argv), n_bootstrap=args.n_bootstrap)
+    except eb.ExternalBenchmarkError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    print(f"wrote {args.out_run_dir} joint_bootstrap_ok={done['joint_bootstrap_ok']} "
+          f"label_equivalence_ok={done['label_equivalence_ok']}")
+    return 0
+
+
 def evaluate(args: argparse.Namespace, *, load_embedding=tb.load_slide_embedding, head_fit=None) -> int:
+    if getattr(args, "recompute_summary", None):
+        return recompute(args)
     cfg = eb.load_config(args.config)
     data_root = Path(args.data_root or os.environ.get("EAF_WSI_ROOT", ""))
     if not str(data_root):
@@ -108,7 +135,8 @@ def evaluate(args: argparse.Namespace, *, load_embedding=tb.load_slide_embedding
     out_dir = eb.new_run_dir(out_base, cfg.benchmark_id, f"{rep_a}_vs_{rep_b}", ts)
     eb.execute_run(cfg, runnable, exclusions, coverage, out_dir=out_dir, rep_a=rep_a, rep_b=rep_b, classifiers=classifiers,
                    seeds=seeds, n_bootstrap=n_boot, res_a=res_a, res_b=res_b, load_embedding=load_embedding,
-                   head_fit=head_fit, command=" ".join(sys.argv), allow_unverified_labels=args.allow_unverified_labels)
+                   head_fit=head_fit, command=" ".join(sys.argv), allow_unverified_labels=args.allow_unverified_labels,
+                   label_equivalence_ok=_tri(args.label_equivalence_ok))
     print(f"wrote {out_dir}")
     return 0
 
@@ -129,6 +157,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--dry-run", action="store_true", help="print the per-task plan, write nothing")
     p.add_argument("--allow-unverified-labels", action="store_true",
                    help="SMOKE ONLY: run tasks whose label_equivalence is still pending_audit (recorded in provenance)")
+    p.add_argument("--recompute-summary", type=Path, default=None, metavar="RUN_DIR",
+                   help="NO training: recompute paired_deltas/macro_summary (joint bootstrap) from a COMPLETE run into --out-run-dir")
+    p.add_argument("--out-run-dir", type=Path, default=None, help="new run dir for --recompute-summary (must not exist)")
+    p.add_argument("--recompute-reason", default=None, help="text recorded in run_provenance.json (recompute mode)")
+    p.add_argument("--label-equivalence-ok", default=None, choices=("true", "false"),
+                   help="value supplied by the orchestrator, recorded in RUN_COMPLETE.json; never inferred (default null)")
     p.add_argument("--cache-override-a", "--cache-override-full", action="append", default=[], metavar="COHORT=PATH",
                    help="baseline (Full) cache dir override ('*=BASE' = base with per-cohort subdirs)")
     p.add_argument("--cache-override-b", "--cache-override-eaf", action="append", default=[], metavar="COHORT=PATH",

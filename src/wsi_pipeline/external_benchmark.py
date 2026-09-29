@@ -18,8 +18,14 @@ seeds (fold split + init). Secondary/sensitivity (classifier="logreg"): strict
 linear probe (train-only scaler + balanced logistic regression on the pooled TCGA
 train set, scored once on CPTAC).
 
-Paired uncertainty: `repeated_cv_bootstrap.paired_delta_repeated_cv_patient_clustered`
-with ONE shared CPTAC patient (case) resample per replicate, delta averaged over seeds.
+Paired uncertainty, TASK level: `repeated_cv_bootstrap.paired_delta_repeated_cv_patient_clustered`
+with ONE shared CPTAC patient (case) resample per replicate, delta averaged over seeds (paired_deltas.csv).
+Macro / biological-group summaries (macro_summary.csv): JOINT cohort-patient bootstrap
+(`repeated_cv_bootstrap.joint_cohort_patient_bootstrap`): per replicate ONE patient resample per test
+cohort shared by all tasks of that cohort (tasks share CPTAC patients), by Full/EAF, by all seeds and both
+classifiers; task deltas of the same draw are averaged into the macro / group macro; percentile CI.
+Replicates where any task resample has a single class are dropped whole (fallback to per-replicate mean
+over valid tasks only if >5% would be dropped); n_bootstrap_valid / n_bootstrap_dropped are reported.
 
 macro_summary.csv definition (descriptive, no p-values):
   macro_type=per_task_equal: each TASK gets weight 1 (groups with more tasks weigh more).
@@ -46,7 +52,7 @@ import numpy as np
 
 from src.wsi_pipeline.paired_comparison import PairedComparisonError
 from src.wsi_pipeline.repeated_cv_bootstrap import (
-    paired_delta_repeated_cv_patient_clustered, weighted_metrics,
+    JointTaskInput, joint_cohort_patient_bootstrap, paired_delta_repeated_cv_patient_clustered, weighted_metrics,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -80,7 +86,9 @@ COVERAGE_FIELDS = (
     "n_patients_paired", "n_pos_patients_paired", "n_neg_patients_paired", "coverage_a", "coverage_b", "status", "reason")
 MACRO_FIELDS = (
     "classifier", "metric", "metric_tier", "macro_type", "biological_group", "n_tasks", "n_groups", "mean_a", "mean_b",
-    "delta_mean", "ci_low", "ci_high", "n_tasks_delta_positive", "weighting", "ci_method")
+    "delta_mean", "ci_low", "ci_high", "n_tasks_delta_positive", "weighting", "ci_method",
+    "n_bootstrap_requested", "n_bootstrap_valid", "n_bootstrap_dropped", "n_bootstrap_any_task_invalid", "drop_rule",
+    "bootstrap_joint_ok")
 
 
 class ExternalBenchmarkError(ValueError):
@@ -737,10 +745,132 @@ def result_rows(pred_rows: Sequence[Mapping[str, Any]], plans: Sequence[TaskPlan
     return task_rows, delta_rows
 
 
-def _ci_from_replicates(arrs: Sequence[np.ndarray | None]) -> tuple[float, float]:
-    """Percentile CI of the mean over tasks of per-task seed-averaged replicate deltas. Tasks are resampled
-    independently (they may share CPTAC patients; this ignores that correlation) and replicate r is paired
-    across tasks by index (truncated to the shortest valid list)."""
+CI_METHOD = ("LEGACY percentile 2.5/97.5 of the mean of per-task (seed-averaged, patient-clustered) replicate deltas; "
+             "tasks resampled independently")
+JOINT_CI_METHOD = "joint_cohort_patient_bootstrap"
+MAX_DROP_FRACTION = 0.05
+
+
+def joint_replicates_from_predictions(pred_rows: Sequence[Mapping[str, Any]], cohort_of: Mapping[str, str],
+                                      rep_a: str, rep_b: str, *, classifiers: Sequence[str], n_bootstrap: int,
+                                      bootstrap_seed: int, metrics: Sequence[str] = METRICS):
+    """Joint cohort-patient bootstrap over ALL tasks x classifiers at once (draws depend on the cohort only,
+    so they are shared across tasks, classifiers, representations and seeds). Returns
+    ({(task_id, classifier, metric): (B,) deltas with NaN for single-class resamples}, JointBootstrapResult)."""
+    items = []
+    for tid, cohort in cohort_of.items():
+        for cls in classifiers:
+            y, pats, sa, sb, _ = aligned_arrays(pred_rows, tid, cls, rep_a, rep_b)
+            items.append(JointTaskInput((tid, cls), cohort, y, pats, sa, sb))
+    res = joint_cohort_patient_bootstrap(items, metrics=metrics, n_bootstrap=n_bootstrap, seed=bootstrap_seed)
+    if not res.shared_draw_verified:
+        raise ExternalBenchmarkError("joint bootstrap internal assertion failed: tasks of a cohort did not share the patient draw")
+    return {(k[0], k[1], m): v for (k, m), v in res.deltas.items()}, res
+
+
+def _joint_ci(task_arrs: Sequence[np.ndarray], group_index: Sequence[Sequence[int]] | None = None,
+              n_requested: int | None = None) -> dict[str, Any]:
+    """CI of the macro of same-draw task deltas. Tasks weight 1 (group_index None) or per-group means first,
+    then groups equal. Rule: drop every replicate where ANY task is invalid (single class); if that drops
+    more than 5% of replicates, fall back to the per-replicate mean over VALID tasks (rule recorded)."""
+    M = np.vstack([np.asarray(a, float) for a in task_arrs])
+    B = M.shape[1]
+    ok = np.isfinite(M).all(axis=0)
+    dropped = int(B - ok.sum())
+    rule = "drop_whole_replicate"
+    if B and dropped / B > MAX_DROP_FRACTION:
+        rule = "mean_over_valid_tasks_per_replicate(dropped>5%)"
+    import warnings
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        if group_index is None:
+            d = np.nanmean(M, axis=0)
+        else:
+            d = np.nanmean(np.vstack([np.nanmean(M[list(ix)], axis=0) for ix in group_index]), axis=0)
+    keep = ok if rule == "drop_whole_replicate" else np.isfinite(d)
+    d = d[keep]
+    if len(d) == 0:
+        lo = hi = float("nan")
+    else:
+        lo, hi = (float(v) for v in np.percentile(d, [2.5, 97.5]))
+    return {"ci": (lo, hi), "n_any_invalid": dropped, "n_valid": int(len(d)), "n_dropped": int(B - len(d)), "rule": rule,
+            "n_requested": int(n_requested if n_requested is not None else B)}
+
+
+def macro_summary_rows(delta_rows: Sequence[Mapping[str, Any]], group_of: Mapping[str, str],
+                       replicates: Mapping[tuple[str, str, str], np.ndarray | None] | None = None,
+                       joint_replicates: Mapping[tuple[str, str, str], np.ndarray] | None = None) -> list[dict[str, Any]]:
+    """macro_type: per_task_equal (each task weight 1), per_biological_group (each group weight 1; tasks are
+    averaged within a group first) and group_detail (one row per group). Descriptive; no p-values.
+    `joint_replicates` (preferred): same-draw task deltas from the joint cohort-patient bootstrap.
+    `replicates` (legacy): independent per-task draws (kept for API compatibility)."""
+    replicates = replicates or {}
+    out: list[dict[str, Any]] = []
+    keyed: dict[tuple[str, str], list[Mapping[str, Any]]] = {}
+    for r in delta_rows:
+        keyed.setdefault((r["classifier"], r["metric"]), []).append(r)
+    nan2 = (float("nan"), float("nan"))
+
+    def rec(cls, m, mtype, group, rs, groups_n, mean_a, mean_b, delta, ci, npos, weighting, jinfo=None):
+        row = {"classifier": cls, "metric": m, "metric_tier": METRIC_TIER[m], "macro_type": mtype, "biological_group": group,
+               "n_tasks": len(rs), "n_groups": groups_n, "mean_a": float(mean_a), "mean_b": float(mean_b),
+               "delta_mean": float(delta), "ci_low": ci[0], "ci_high": ci[1], "n_tasks_delta_positive": npos,
+               "weighting": weighting}
+        if jinfo is None:
+            row.update({"ci_method": CI_METHOD, "n_bootstrap_requested": "", "n_bootstrap_valid": "",
+                        "n_bootstrap_dropped": "", "n_bootstrap_any_task_invalid": "", "drop_rule": "", "bootstrap_joint_ok": False})
+        else:
+            row.update({"ci_method": JOINT_CI_METHOD, "n_bootstrap_requested": jinfo["n_requested"],
+                        "n_bootstrap_valid": jinfo["n_valid"], "n_bootstrap_dropped": jinfo["n_dropped"],
+                        "n_bootstrap_any_task_invalid": jinfo["n_any_invalid"],
+                        "drop_rule": jinfo["rule"], "bootstrap_joint_ok": True})
+        return row
+
+    for (cls, m), rs in sorted(keyed.items()):
+        groups: dict[str, list[Mapping[str, Any]]] = {}
+        for r in rs:
+            groups.setdefault(group_of[r["task_id"]], []).append(r)
+        rep = lambda xs: [replicates.get((x["task_id"], cls, m)) for x in xs]  # noqa: E731
+        jk = lambda xs: [joint_replicates[(x["task_id"], cls, m)] for x in xs] if joint_replicates else None  # noqa: E731
+        gnames = sorted(groups)
+        jt = _joint_ci(jk(rs)) if joint_replicates else None
+        out.append(rec(cls, m, "per_task_equal", "ALL", rs, len(groups), np.mean([float(x["mean_a"]) for x in rs]),
+                       np.mean([float(x["mean_b"]) for x in rs]), np.mean([float(x["delta_mean"]) for x in rs]),
+                       jt["ci"] if jt else (_ci_legacy(rep(rs)) if replicates else nan2),
+                       int(sum(float(x["delta_mean"]) > 0 for x in rs)), "each task weight 1", jt))
+        gvals = {g: (np.mean([float(x["mean_a"]) for x in v]), np.mean([float(x["mean_b"]) for x in v]),
+                     np.mean([float(x["delta_mean"]) for x in v])) for g, v in groups.items()}
+        if joint_replicates:
+            order = [x for g in gnames for x in groups[g]]
+            idx, k = [], 0
+            for g in gnames:
+                idx.append(range(k, k + len(groups[g])))
+                k += len(groups[g])
+            jg = _joint_ci(jk(order), idx)
+            gci = jg["ci"]
+        else:
+            jg, gci = None, nan2
+            if replicates and all(a is not None and len(a) for x in rs for a in [replicates.get((x["task_id"], cls, m))]):
+                n = min(len(replicates[(x["task_id"], cls, m)]) for x in rs)
+                gd = np.mean([np.mean([replicates[(x["task_id"], cls, m)][:n] for x in v], axis=0) for v in groups.values()], axis=0)
+                gci = (float(np.percentile(gd, 2.5)), float(np.percentile(gd, 97.5)))
+        out.append(rec(cls, m, "per_biological_group", "ALL", rs, len(groups), np.mean([v[0] for v in gvals.values()]),
+                       np.mean([v[1] for v in gvals.values()]), np.mean([v[2] for v in gvals.values()]), gci,
+                       int(sum(v[2] > 0 for v in gvals.values())),
+                       "each biological_group weight 1 (task deltas averaged within group first); "
+                       "n_tasks_delta_positive counts groups", jg))
+        for g in gnames:
+            v = groups[g]
+            jd = _joint_ci(jk(v)) if joint_replicates else None
+            out.append(rec(cls, m, "group_detail", g, v, 1, gvals[g][0], gvals[g][1], gvals[g][2],
+                           jd["ci"] if jd else (_ci_legacy(rep(v)) if replicates else nan2),
+                           int(sum(float(x["delta_mean"]) > 0 for x in v)), "mean over the group's tasks, each task weight 1", jd))
+    return out
+
+
+def _ci_legacy(arrs: Sequence[np.ndarray | None]) -> tuple[float, float]:
+    """LEGACY (independent per-task draws, ignores shared CPTAC patients): percentile CI of the mean of
+    per-task replicate deltas, truncated to the shortest valid list."""
     arrs = [a for a in arrs if a is not None]
     if not arrs or any(len(a) == 0 for a in arrs):
         return float("nan"), float("nan")
@@ -748,54 +878,6 @@ def _ci_from_replicates(arrs: Sequence[np.ndarray | None]) -> tuple[float, float
     d = np.mean([a[:n] for a in arrs], axis=0)
     lo, hi = np.percentile(d, [2.5, 97.5])
     return float(lo), float(hi)
-
-
-CI_METHOD = ("percentile 2.5/97.5 of the mean of per-task (seed-averaged, patient-clustered) replicate deltas; "
-             "tasks resampled independently")
-
-
-def macro_summary_rows(delta_rows: Sequence[Mapping[str, Any]], group_of: Mapping[str, str],
-                       replicates: Mapping[tuple[str, str, str], np.ndarray | None] | None = None) -> list[dict[str, Any]]:
-    """macro_type: per_task_equal (each task weight 1), per_biological_group (each group weight 1; tasks are
-    averaged within a group first) and group_detail (one row per group). Descriptive; no p-values."""
-    replicates = replicates or {}
-    out: list[dict[str, Any]] = []
-    keyed: dict[tuple[str, str], list[Mapping[str, Any]]] = {}
-    for r in delta_rows:
-        keyed.setdefault((r["classifier"], r["metric"]), []).append(r)
-
-    def rec(cls, m, mtype, group, rs, groups_n, mean_a, mean_b, delta, ci, npos, weighting):
-        return {"classifier": cls, "metric": m, "metric_tier": METRIC_TIER[m], "macro_type": mtype, "biological_group": group,
-                "n_tasks": len(rs), "n_groups": groups_n, "mean_a": float(mean_a), "mean_b": float(mean_b),
-                "delta_mean": float(delta), "ci_low": ci[0], "ci_high": ci[1], "n_tasks_delta_positive": npos,
-                "weighting": weighting, "ci_method": CI_METHOD}
-
-    for (cls, m), rs in sorted(keyed.items()):
-        groups: dict[str, list[Mapping[str, Any]]] = {}
-        for r in rs:
-            groups.setdefault(group_of[r["task_id"]], []).append(r)
-        rep = lambda xs: [replicates.get((x["task_id"], cls, m)) for x in xs]  # noqa: E731
-        out.append(rec(cls, m, "per_task_equal", "ALL", rs, len(groups), np.mean([float(x["mean_a"]) for x in rs]),
-                       np.mean([float(x["mean_b"]) for x in rs]), np.mean([float(x["delta_mean"]) for x in rs]),
-                       _ci_from_replicates(rep(rs)) if replicates else (float("nan"), float("nan")),
-                       int(sum(float(x["delta_mean"]) > 0 for x in rs)), "each task weight 1"))
-        gvals = {g: (np.mean([float(x["mean_a"]) for x in v]), np.mean([float(x["mean_b"]) for x in v]),
-                     np.mean([float(x["delta_mean"]) for x in v])) for g, v in groups.items()}
-        gci = (float("nan"), float("nan"))
-        if replicates and all(a is not None and len(a) for x in rs for a in [replicates.get((x["task_id"], cls, m))]):
-            n = min(len(replicates[(x["task_id"], cls, m)]) for x in rs)
-            gd = np.mean([np.mean([replicates[(x["task_id"], cls, m)][:n] for x in v], axis=0) for v in groups.values()], axis=0)
-            gci = (float(np.percentile(gd, 2.5)), float(np.percentile(gd, 97.5)))
-        out.append(rec(cls, m, "per_biological_group", "ALL", rs, len(groups), np.mean([v[0] for v in gvals.values()]),
-                       np.mean([v[1] for v in gvals.values()]), np.mean([v[2] for v in gvals.values()]), gci,
-                       int(sum(v[2] > 0 for v in gvals.values())),
-                       "each biological_group weight 1 (task deltas averaged within group first); "
-                       "n_tasks_delta_positive counts groups"))
-        for g, v in sorted(groups.items()):
-            out.append(rec(cls, m, "group_detail", g, v, 1, gvals[g][0], gvals[g][1], gvals[g][2],
-                           _ci_from_replicates(rep(v)) if replicates else (float("nan"), float("nan")),
-                           int(sum(float(x["delta_mean"]) > 0 for x in v)), "mean over the group's tasks, each task weight 1"))
-    return out
 
 
 # ------------------------------------------------------------------ run dir
@@ -839,6 +921,13 @@ def checkpoint_hashes(registry_id: str | None, registry_path: Path = REPRESENTAT
     return {k: v for k, v in e.items() if k.endswith("_sha256")}
 
 
+MACRO_BOOTSTRAP_DESC = (
+    "joint_cohort_patient_bootstrap: per replicate ONE patient(case) resample per test cohort, shared by all tasks "
+    "of the cohort, Full/EAF, all seeds and both classifiers; task deltas (seed-averaged) of the same draw averaged "
+    "into per_task_equal / per_biological_group / group_detail; percentile 2.5/97.5; replicates with a single-class "
+    "resample in any task dropped whole (fallback: mean over valid tasks if >5% dropped)")
+
+
 def write_abort(out_dir: Path, exc: BaseException) -> None:
     (Path(out_dir) / "RUN_ABORTED.json").write_text(json.dumps(
         {"status": "aborted", "reason": f"{type(exc).__name__}: {exc}", "utc": datetime.now(timezone.utc).isoformat()}, indent=2))
@@ -847,12 +936,13 @@ def write_abort(out_dir: Path, exc: BaseException) -> None:
 def execute_run(cfg: ExternalConfig, plans: Sequence[TaskPlan], exclusions: list[dict[str, Any]],
                 coverage: list[dict[str, Any]], *, out_dir: Path, rep_a: str, rep_b: str, classifiers: Sequence[str],
                 seeds: Sequence[int], n_bootstrap: int, res_a, res_b, load_embedding, head_fit: HeadFit | None,
-                command: str = "", allow_unverified_labels: bool = False) -> dict[str, Any]:
+                command: str = "", allow_unverified_labels: bool = False,
+                label_equivalence_ok: bool | None = None) -> dict[str, Any]:
     """Write everything into `out_dir`; RUN_COMPLETE.json LAST and only on success, RUN_ABORTED.json
     on ANY BaseException (then re-raised)."""
     try:
         return _execute(cfg, plans, exclusions, coverage, out_dir, rep_a, rep_b, classifiers, seeds, n_bootstrap, res_a, res_b,
-                        load_embedding, head_fit, command, allow_unverified_labels)
+                        load_embedding, head_fit, command, allow_unverified_labels, label_equivalence_ok)
     except BaseException as exc:  # incl. SystemExit / KeyboardInterrupt
         write_abort(out_dir, exc)
         raise
@@ -872,7 +962,7 @@ def _embed_matrix(keys, res, load_embedding, what: str) -> np.ndarray:
 
 
 def _execute(cfg, plans, exclusions, coverage, out_dir, rep_a, rep_b, classifiers, seeds, n_bootstrap, res_a, res_b,
-             load_embedding, head_fit, command, allow_unverified_labels):
+             load_embedding, head_fit, command, allow_unverified_labels, label_equivalence_ok=None):
     import time
 
     t0 = time.time()
@@ -906,12 +996,15 @@ def _execute(cfg, plans, exclusions, coverage, out_dir, rep_a, rep_b, classifier
         raise ExternalAuditError(f"external split audit failed ({len(bad)} check(s)), e.g. {bad[0]['check']} for {bad[0]['task_id']}")
 
     t1 = time.time()
-    reps_store: dict = {}
     task_rows, delta_rows = result_rows(pred_rows, plans, rep_a, rep_b, classifiers=classifiers, n_bootstrap=n_bootstrap,
-                                        replicates=reps_store,
                                         bootstrap_seed=cfg.bootstrap_seed)
     boot_s = time.time() - t1
-    macro = macro_summary_rows(delta_rows, {p.task.task_id: p.task.biological_group for p in plans}, reps_store)
+    t2 = time.time()
+    joint, jres = joint_replicates_from_predictions(
+        pred_rows, {p.task.task_id: p.task.test_cohort for p in plans}, rep_a, rep_b, classifiers=classifiers,
+        n_bootstrap=n_bootstrap, bootstrap_seed=cfg.bootstrap_seed)
+    macro = macro_summary_rows(delta_rows, {p.task.task_id: p.task.biological_group for p in plans}, joint_replicates=joint)
+    joint_s = time.time() - t2
     write_csv(out_dir / "task_results.csv", TASK_RESULT_FIELDS, task_rows)
     write_csv(out_dir / "paired_deltas.csv", PAIRED_DELTA_FIELDS, delta_rows)
     write_csv(out_dir / "macro_summary.csv", MACRO_FIELDS, macro)
@@ -922,7 +1015,8 @@ def _execute(cfg, plans, exclusions, coverage, out_dir, rep_a, rep_b, classifier
         "schema": "eaf.external_benchmark_run.v1", "benchmark_id": cfg.benchmark_id, "git_sha": git_sha(), "command": command,
         "representation_a": rep_a, "representation_b": rep_b, "classifiers": list(classifiers), "primary_classifier": "mlp",
         "seeds": list(seeds), "n_folds": cfg.n_folds, "n_bootstrap": n_bootstrap, "bootstrap_seed": cfg.bootstrap_seed,
-        "bootstrap": "patient(case)-clustered on CPTAC, ONE shared draw per replicate across seeds, delta averaged over seeds",
+        "bootstrap": "patient(case)-clustered on CPTAC, ONE shared draw per replicate across seeds, delta averaged over seeds (task level)",
+        "macro_bootstrap": MACRO_BOOTSTRAP_DESC,
         "config_path": cfg.path, "config_sha256": cfg.config_sha256, "planned_task_ids": planned_ids,
         "planned_task_ids_sha256": planned_sha,
         "cache_roots": {rep: {c: str(res(c)) for c in cohorts} for rep, res in ((rep_a, res_a), (rep_b, res_b))},
@@ -933,11 +1027,167 @@ def _execute(cfg, plans, exclusions, coverage, out_dir, rep_a, rep_b, classifier
                      "scaler": "StandardScaler fit on TCGA fold-train only", "early_stopping": "best val loss on held-out TCGA fold"},
         "logreg_kwargs": LOGREG_KWARGS, "label_equivalence": {p.task.task_id: [p.task.label_equivalence, p.task.equivalence_caveat] for p in plans}, "allow_unverified_labels": allow_unverified_labels,
         "cptac_used_for_training_or_selection": False, "n_tasks_run": len(plans), "n_tasks_excluded": len(exclusions),
-        "timing_s": {"train_and_predict": round(t1 - t0, 1), "bootstrap": round(boot_s, 1)},
+        "timing_s": {"train_and_predict": round(t1 - t0, 1), "bootstrap": round(boot_s, 1), "joint_bootstrap": round(joint_s, 1)},
         "utc": datetime.now(timezone.utc).isoformat()}
     (out_dir / "run_provenance.json").write_text(json.dumps(prov, indent=2))
     complete = {"status": "complete", "completed_utc": datetime.now(timezone.utc).isoformat(), "n_tasks_run": len(plans),
                 "n_tasks_excluded": len(exclusions), "seeds": list(seeds), "audit_ok": ok, "representation": rep_b,
-                "primary_classifier": "mlp", "benchmark_id": cfg.benchmark_id, "label_equivalence_override": allow_unverified_labels}
+                "primary_classifier": "mlp", "benchmark_id": cfg.benchmark_id, "label_equivalence_override": allow_unverified_labels,
+                "joint_bootstrap_ok": bool(jres.shared_draw_verified), "label_equivalence_ok": label_equivalence_ok}
     (out_dir / "RUN_COMPLETE.json").write_text(json.dumps(complete, indent=2))      # LAST
     return complete
+
+
+# --------------------------------------------------------- recompute (no training)
+
+RECOMPUTE_COPY_FILES = ("predictions.csv", "task_results.csv", "exclusions.csv", "coverage.csv", "external_split_audit.csv")
+RECOMPUTE_REQUIRED = RECOMPUTE_COPY_FILES + ("paired_deltas.csv", "run_provenance.json", "RUN_COMPLETE.json")
+DEFAULT_RECOMPUTE_REASON = ("macro / biological-group CIs recomputed with the joint cohort-patient bootstrap "
+                            "(tasks of a cohort share CPTAC patients); task-level rows unchanged")
+
+
+def read_csv_rows(path: Path) -> list[dict[str, str]]:
+    with open(path, newline="", encoding="utf-8") as fh:
+        return list(csv.DictReader(fh))
+
+
+def _num(x) -> float | None:
+    try:
+        return float(x)
+    except (TypeError, ValueError):
+        return None
+
+
+def compare_rows(new: Sequence[Mapping[str, Any]], old: Sequence[Mapping[str, str]], fields: Sequence[str], key_fields: Sequence[str],
+                 *, rtol: float = 1e-9, atol: float = 1e-12) -> list[str]:
+    """Differences between recomputed rows and source CSV rows (numeric within tolerance, others as text)."""
+    def k(r):
+        return tuple(str(r[f]) for f in key_fields)
+    problems: list[str] = []
+    nm, om = {k(r): r for r in new}, {k(r): r for r in old}
+    if len(nm) != len(new) or len(om) != len(old):
+        problems.append("duplicate keys")
+    if set(nm) != set(om):
+        problems.append(f"row sets differ: only-new={sorted(set(nm) - set(om))[:3]} only-old={sorted(set(om) - set(nm))[:3]}")
+    for key in sorted(set(nm) & set(om)):
+        for f in fields:
+            a, b = nm[key][f], om[key].get(f)
+            fa, fb = _num(a), _num(b)
+            if fa is not None and fb is not None:
+                same = (np.isnan(fa) and np.isnan(fb)) or np.isclose(fa, fb, rtol=rtol, atol=atol)
+            else:
+                same = str(a) == str(b)
+            if not same:
+                problems.append(f"{key} {f}: recomputed={a!r} source={b!r}")
+    return problems
+
+
+def check_source_run_complete(src: Path) -> dict[str, Any]:
+    src = Path(src)
+    if not src.is_dir():
+        raise ExternalBenchmarkError(f"source run dir not found: {src}")
+    if (src / "RUN_ABORTED.json").exists():
+        raise ExternalBenchmarkError(f"source run is ABORTED: {src}")
+    if not (src / "RUN_COMPLETE.json").is_file():
+        raise ExternalBenchmarkError(f"source run has no RUN_COMPLETE.json (incomplete): {src}")
+    done = json.loads((src / "RUN_COMPLETE.json").read_text())
+    if done.get("status") != "complete" or done.get("audit_ok") is not True:
+        raise ExternalBenchmarkError(f"source RUN_COMPLETE.json is not status=complete/audit_ok=true: {done}")
+    missing = [f for f in RECOMPUTE_REQUIRED if not (src / f).is_file()]
+    if missing:
+        raise ExternalBenchmarkError(f"source run misses {missing}")
+    return done
+
+
+def recompute_summary(src_dir: Path, out_dir: Path, cfg: ExternalConfig, *, reason: str = DEFAULT_RECOMPUTE_REASON,
+                      label_equivalence_ok: bool | None = None, command: str = "", n_bootstrap: int | None = None) -> dict[str, Any]:
+    """Re-derive paired_deltas.csv (verified identical to the source) and macro_summary.csv (joint bootstrap) from a
+    COMPLETE run's predictions.csv, without training. `out_dir` must not exist (exist_ok=False); the source is
+    only read. RUN_ABORTED.json on any failure (then re-raised), RUN_COMPLETE.json LAST."""
+    import shutil
+
+    src_dir, out_dir = Path(src_dir), Path(out_dir)
+    src_done = check_source_run_complete(src_dir)                # refuse BEFORE creating anything
+    if out_dir.resolve() == src_dir.resolve():
+        raise ExternalBenchmarkError("--out-run-dir must differ from the source run dir")
+    out_dir.mkdir(parents=True, exist_ok=False)
+    try:
+        prov_src = json.loads((src_dir / "run_provenance.json").read_text())
+        rep_a, rep_b = prov_src["representation_a"], prov_src["representation_b"]
+        classifiers = list(prov_src["classifiers"])
+        n_boot = int(n_bootstrap if n_bootstrap is not None else prov_src["n_bootstrap"])
+        bseed = int(prov_src["bootstrap_seed"])
+        for f in RECOMPUTE_COPY_FILES:
+            shutil.copyfile(src_dir / f, out_dir / f)
+        pred_rows = read_csv_rows(src_dir / "predictions.csv")
+        task_src = read_csv_rows(src_dir / "task_results.csv")
+        delta_src = read_csv_rows(src_dir / "paired_deltas.csv")
+        cfg_tasks = {t.task_id: t for t in cfg.tasks}
+        task_ids = list(dict.fromkeys(r["task_id"] for r in delta_src))
+        unknown = [t for t in task_ids if t not in cfg_tasks]
+        if unknown:
+            raise ExternalBenchmarkError(f"task ids of the source run missing from the config: {unknown}")
+        cohort_of = {}
+        for r in delta_src:
+            if cfg_tasks[r["task_id"]].test_cohort != r["test_cohort"]:
+                raise ExternalBenchmarkError(f"{r['task_id']}: test cohort in source {r['test_cohort']!r} != config")
+            cohort_of[r["task_id"]] = r["test_cohort"]
+        group_of = {t: cfg_tasks[t].biological_group for t in task_ids}
+        # --- task level: rebuild with the UNCHANGED per-task function and verify identity with the source
+        n_train = {t: int(_num(next(r for r in task_src if r["task_id"] == t)["n_train_patients"])) for t in task_ids}
+
+        class _P:  # minimal plan facade for result_rows
+            pass
+        plans = []
+        for t in task_ids:
+            p = _P()
+            p.task = cfg_tasks[t]
+            tr = next(r for r in task_src if r["task_id"] == t)
+            p.train = type("S", (), {"patients": np.array([f"p{i}" for i in range(n_train[t])], dtype=object),
+                                     "y": np.full(1, float(tr["train_prevalence"]))})()
+            plans.append(p)
+        task_rows, delta_rows = result_rows(pred_rows, plans, rep_a, rep_b, classifiers=classifiers, n_bootstrap=n_boot,
+                                            bootstrap_seed=bseed)
+        num_task = [f for f in TASK_RESULT_FIELDS if f not in ("task_id", "train_cohorts", "test_cohort", "classifier", "representation",
+                                                                "metric", "metric_tier", "label_equivalence", "equivalence_caveat")]
+        prob = compare_rows(task_rows, task_src, num_task, ("task_id", "classifier", "representation", "metric"))
+        prob_d = compare_rows(delta_rows, delta_src, ("mean_a", "mean_b", "delta_mean", "sd_delta_across_seeds", "ci_low", "ci_high",
+                                                      "n_seeds", "n_test_patients", "n_test_slides", "n_bootstrap"),
+                              ("task_id", "classifier", "metric"))
+        if prob or prob_d:
+            raise ExternalAuditError(f"recomputed task-level rows differ from source run: {(prob + prob_d)[:5]}")
+        task_level_ok = True
+        # keep source label-equivalence text columns verbatim (config may have moved on since the run)
+        by_key = {(r["task_id"], r["classifier"], r["metric"]): r for r in delta_src}
+        for r in delta_rows:
+            src = by_key[(r["task_id"], r["classifier"], r["metric"])]
+            r["label_equivalence"], r["equivalence_caveat"] = src.get("label_equivalence", ""), src.get("equivalence_caveat", "")
+        # --- macro: joint bootstrap
+        joint, jres = joint_replicates_from_predictions(pred_rows, cohort_of, rep_a, rep_b, classifiers=classifiers,
+                                                        n_bootstrap=n_boot, bootstrap_seed=bseed)
+        macro = macro_summary_rows(delta_rows, group_of, joint_replicates=joint)
+        write_csv(out_dir / "paired_deltas.csv", PAIRED_DELTA_FIELDS, delta_rows)
+        write_csv(out_dir / "macro_summary.csv", MACRO_FIELDS, macro)
+        joint_ok = bool(jres.shared_draw_verified and task_level_ok)
+        prov = dict(prov_src)
+        prov.update({
+            "macro_bootstrap": MACRO_BOOTSTRAP_DESC,
+            "recompute": {
+                "source_run": str(src_dir), "recompute_reason": reason, "git_sha": git_sha(), "command": command,
+                "utc": datetime.now(timezone.utc).isoformat(), "n_bootstrap": n_boot, "bootstrap_seed": bseed,
+                "config_sha256_now": cfg.config_sha256, "config_sha256_source": prov_src.get("config_sha256"),
+                "config_changed_since_source": cfg.config_sha256 != prov_src.get("config_sha256"),
+                "task_level_rows_identical_to_source": task_level_ok,
+                "shared_draw_verified": bool(jres.shared_draw_verified),
+                "cohort_draw_sha256": jres.draw_digests,
+                "cohort_n_patients": {c: len(v) for c, v in jres.cohort_patients.items()},
+                "cohort_of_task": cohort_of, "biological_group_of_task": group_of}})
+        (out_dir / "run_provenance.json").write_text(json.dumps(prov, indent=2))
+        complete = dict(src_done)
+        complete.update({"completed_utc": datetime.now(timezone.utc).isoformat(), "recomputed_from": str(src_dir),
+                         "joint_bootstrap_ok": joint_ok, "label_equivalence_ok": label_equivalence_ok})
+        (out_dir / "RUN_COMPLETE.json").write_text(json.dumps(complete, indent=2))      # LAST
+        return complete
+    except BaseException as exc:
+        write_abort(out_dir, exc)
+        raise
