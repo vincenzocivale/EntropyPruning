@@ -7,7 +7,7 @@ outputs, Full<->EAF pairing, QC, leakage declarations and earlier exploratory re
 values).  The only thing written is JSON + CSV under $EAF_WSI_ROOT/results/audits/hest_spatial/ (or --out-dir).
 
 Usage:
-    export EAF_WSI_ROOT=/data2/home/vcivale/data/WSI OMP_NUM_THREADS=8
+    export EAF_WSI_ROOT=<path-to-WSI-store> OMP_NUM_THREADS=8
     python scripts/evaluation/audit_hest_spatial.py
 """
 from __future__ import annotations
