@@ -1,0 +1,131 @@
+version = 1
+# TCGA classification benchmark `tcga_wsi_v1` -- Full (baseline TITAN) vs EAF
+# on the SAME slides and SAME patient-disjoint folds.
+#
+# TCGA is DOWNSTREAM EVALUATION ONLY: never used for EAF training, checkpoint
+# selection or config selection (EAF trains on HISTAI/GTEx/HEST only).
+# Task membership below is frozen; add tcga_wsi_v2 rather than editing in place.
+#
+# Label files were verified on disk under
+#   $EAF_WSI_ROOT/datasets/downstream/wsi_level/<cohort>/labels/<label_file>.csv
+# (columns slide_id,label; label 1 = positive class). A unit whose label file
+# is missing at run time is reported as excluded (reason=labels_missing), and a
+# unit whose class counts are too small is reported as skipped (reason
+# insufficient_class_counts) -- neither is silently dropped or invented.
+#
+# Pooling: `units` are separate tasks; cohorts inside one unit are pooled
+# (task_id = <task>__<unit>). CRC = TCGA-COAD + TCGA-READ (as external_v1).
+
+[benchmark]
+benchmark_id = "tcga_wsi_v1"
+status = "frozen"
+tcga_used_for_training = false
+description = "TCGA slide-level classification: morphology, molecular and clinicopathological task families; patient-grouped CV, Full vs EAF paired on identical slides/splits."
+labels_subdir = "datasets/downstream/wsi_level"
+cache_key = "tcga_v1"
+
+[defaults]
+n_folds = 5
+seeds = [42]
+min_patients_per_class = 10
+min_slides = 40
+classifier = "logreg_balanced_lbfgs_C1"
+
+# Representation name -> slide-embedding cache under
+#   $EAF_WSI_ROOT/caches/wsi_eaf/<cache_key>/<cache_subdir>/<cohort>/<slide_id>.{npyd,h5}
+# registry_id (optional) points into configs/registry/representations.toml.
+# Existence on disk is checked at run time, never assumed.
+[representations.full]
+cache_subdir = "titan"
+registry_id = "full_tile__full_wsi"
+role = "baseline"
+
+[representations.eaf_keep15]
+cache_subdir = "src01_keep15"
+registry_id = "eaf_final"
+role = "eaf"
+
+[representations.eaf_keep20]
+cache_subdir = "src01_keep20"
+role = "eaf"
+
+[representations.eaf_keep10]
+cache_subdir = "src01_keep10"
+role = "eaf"
+
+[families.morphology]
+description = "Tissue morphology / histological subtype"
+[families.molecular]
+description = "Molecular alterations (MSI, gene mutations)"
+[families.clinicopathological]
+description = "Clinicopathological staging / anatomy"
+
+[tasks.nsclc_subtype]
+family = "morphology"
+label_file = "nsclc_subtyping"
+units = [{ id = "luad_lusc", cohorts = ["TCGA-LUAD", "TCGA-LUSC"] }]
+note = "LUAD=0 vs LUSC=1; each cohort file is single-class, so the units are pooled (label = cohort of origin)."
+
+[tasks.msi]
+family = "molecular"
+label_file = "msi_status"
+units = [{ id = "crc", cohorts = ["TCGA-COAD", "TCGA-READ"] }, { id = "stad", cohorts = ["TCGA-STAD"] }]
+
+[tasks.kras]
+family = "molecular"
+label_file = "kras_mutation"
+units = [{ id = "crc", cohorts = ["TCGA-COAD", "TCGA-READ"] }]
+
+[tasks.braf]
+family = "molecular"
+label_file = "braf_mutation"
+units = [{ id = "crc", cohorts = ["TCGA-COAD", "TCGA-READ"] }]
+
+[tasks.pik3ca]
+family = "molecular"
+label_file = "pik3ca_mutation"
+units = [{ id = "brca", cohorts = ["TCGA-BRCA"] }]
+
+[tasks.egfr]
+family = "molecular"
+label_file = "egfr_mutation"
+units = [{ id = "luad", cohorts = ["TCGA-LUAD"] }, { id = "lusc", cohorts = ["TCGA-LUSC"] }]
+
+[tasks.stk11]
+family = "molecular"
+label_file = "stk11_mutation"
+units = [{ id = "luad", cohorts = ["TCGA-LUAD"] }, { id = "lusc", cohorts = ["TCGA-LUSC"] }]
+
+[tasks.tp53]
+family = "molecular"
+label_file = "tp53_mutation"
+units = [{ id = "luad", cohorts = ["TCGA-LUAD"] }, { id = "lusc", cohorts = ["TCGA-LUSC"] }, { id = "stad", cohorts = ["TCGA-STAD"] }]
+
+[tasks.n_status]
+family = "clinicopathological"
+label_file = "n_status"
+units = [
+  { id = "brca", cohorts = ["TCGA-BRCA"] }, { id = "coad", cohorts = ["TCGA-COAD"] }, { id = "read", cohorts = ["TCGA-READ"] },
+  { id = "luad", cohorts = ["TCGA-LUAD"] }, { id = "lusc", cohorts = ["TCGA-LUSC"] }, { id = "stad", cohorts = ["TCGA-STAD"] },
+]
+
+[tasks.m_status]
+family = "clinicopathological"
+label_file = "m_status"
+units = [
+  { id = "brca", cohorts = ["TCGA-BRCA"] }, { id = "coad", cohorts = ["TCGA-COAD"] }, { id = "read", cohorts = ["TCGA-READ"] },
+  { id = "luad", cohorts = ["TCGA-LUAD"] }, { id = "lusc", cohorts = ["TCGA-LUSC"] }, { id = "stad", cohorts = ["TCGA-STAD"] },
+]
+
+[tasks.sidedness]
+family = "clinicopathological"
+label_file = "sidedness"
+units = [{ id = "coad", cohorts = ["TCGA-COAD"] }]
+note = "TCGA-READ sidedness.csv is single-class (all rectal=1) -> excluded, see [[excluded]]."
+
+# Static exclusions verified on disk 2026-09-29 (not invented, not silently dropped).
+[[excluded]]
+task = "sidedness"
+unit = "read"
+cohorts = ["TCGA-READ"]
+reason = "labels on disk are single-class (5 slides, all label 1); no CV possible and pooling with COAD would confound cohort with label"
