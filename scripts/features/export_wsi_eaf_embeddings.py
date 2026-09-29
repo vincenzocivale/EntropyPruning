@@ -224,8 +224,17 @@ def main(argv=None) -> int:
             if args.max_tiles and len(tiles) > args.max_tiles:
                 skipped.append({"cohort": cohort, "slide_id": sid, "n_tiles": int(len(tiles)), "reason": "max_tiles"})
                 continue
-            with torch.no_grad():
-                emb = student(torch.from_numpy(tiles).float().to(device), torch.from_numpy(coords).long().to(device))
+            try:
+                with torch.no_grad():
+                    emb = student(torch.from_numpy(tiles).float().to(device), torch.from_numpy(coords).long().to(device))
+            except ValueError as exc:
+                # Frozen model limitation (must not be altered): several tiles share one TITAN grid cell.
+                # Recorded explicitly, never silently dropped; evaluators pair Full/EAF on the intersection.
+                if "same TITAN grid cell" not in str(exc):
+                    raise
+                skipped.append({"cohort": cohort, "slide_id": sid, "n_tiles": int(len(tiles)),
+                                "reason": "duplicate_titan_grid_cell"})
+                continue
             emb = emb.detach().float().cpu().numpy().reshape(-1)
             if not np.isfinite(emb).all():
                 raise RuntimeError(f"non-finite EAF embedding for {cohort}/{sid}")
