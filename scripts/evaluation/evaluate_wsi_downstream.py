@@ -307,12 +307,20 @@ _TASK_ALIASES: dict[str, str] = {
     "egfr_mutation": "egfr_mutation",
     "stk11_mutation": "stk11_mutation",
     "tp53_mutation": "tp53_mutation",
-    "msi_status": "msi_status", "msi_h": "msi_status",
+    "msi_status": "msi_status", "msi_h": "msi_status", "msi_high": "msi_status", "msi": "msi_status",
 }
 
 
 def canonical_task_name(name: str) -> str:
-    return _TASK_ALIASES.get(name.lower(), name.lower())
+    """Case/separator/`.csv`-insensitive: `KRAS_mutation.csv`, `kras-mutation` -> `kras_mutation`;
+    `MSI-H` -> `msi_status`. Unknown names pass through normalized (biomarkers never collide)."""
+    import re
+
+    key = str(name).strip().lower()
+    if key.endswith(".csv"):
+        key = key[:-4]
+    key = re.sub(r"_+", "_", re.sub(r"[\s\-]+", "_", key)).strip("_")
+    return _TASK_ALIASES.get(key, key)
 
 
 # The single LogisticRegression configuration used by every strict-linear-probe

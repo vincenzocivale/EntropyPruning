@@ -1,0 +1,167 @@
+version = 1
+# External validation benchmark `external_v1_paper` -- TCGA train ONLY -> CPTAC test ONLY.
+#
+# Full (CONCH v1.5 + full TITAN) vs frozen EAF (src01_keep15) on IDENTICAL TCGA
+# train patients/slides/folds/labels and IDENTICAL CPTAC test slides.
+# CPTAC is NEVER used for training, early stopping, scaling, model selection,
+# hyperparameter choice or task inclusion. Everything below is decided BEFORE any
+# run and is hashed into run_provenance.json / external_split_audit.csv.
+# Changing membership after results were seen is forbidden: create external_v2_paper.
+#
+# Task candidates are exactly the 6 `external_v1` tasks of tasks.toml (no task and
+# no label mapping invented here).
+#
+# STATUS / LABEL EQUIVALENCE:
+#   status = "candidate" | "included" | "excluded"
+#   label_equivalence = "verified_equivalent" | "uncertain" | "not_equivalent" | "pending_audit"
+#   USER DECISION (2026-09-29): all 6 external_v1 tasks are INCLUDED with
+#   label_equivalence = "uncertain" and the `equivalence_caveat` below, which is propagated to
+#   task_results / paired_deltas / exclusions / run_provenance. A task RUNS if status != "excluded",
+#   label_equivalence in {verified_equivalent, uncertain} and it passes the numeric criteria.
+#   "not_equivalent" is excluded; "pending_audit" runs only with the smoke-only flag
+#   --allow-unverified-labels. `exclude_reason` is required when status = "excluded".
+#
+# POOLING RATIONALE (documented, frozen):
+#   * COAD+READ pooled on the TCGA side = colorectal adenocarcinoma (same histotype/biology as
+#     CPTAC-COAD; MSI/KRAS biology is shared across colon and rectum). The test side is CPTAC-COAD only.
+#   * NO LUAD+LUSC pooling for mutation tasks (different histotypes with different driver
+#     landscapes); CPTAC-LSCC is a different histotype from LUAD and is never a test set for a
+#     LUAD-trained model here.
+#   * Each task is its own train/test pair; nothing is pooled across tasks.
+
+[benchmark]
+benchmark_id = "external_v1_paper"
+status = "frozen"
+frozen_at = "2026-09-29"
+primary_classifier = "mlp"
+classifiers = ["mlp", "logreg"]
+n_folds = 5
+seeds = [42, 43, 44, 45, 46]
+n_bootstrap = 2000
+bootstrap_seed = 42
+labels_subdir = "datasets/downstream/wsi_level"
+train_cache_key = "tcga_v1"
+test_cache_key = "cptac_v1"
+cptac_manifest_subdir = "datasets/downstream/wsi_level/cptac_v1/manifests"
+description = "TCGA-train -> CPTAC-test external validation of Full vs EAF frozen slide embeddings (EAGLE-style 5-fold MLP ensemble primary; strict logistic regression sensitivity)."
+
+# Frozen numeric inclusion criteria (patient level, counted on slides paired under BOTH representations).
+[inclusion]
+min_minority_patients_train = 20
+min_minority_patients_test = 10
+# a representation whose cache covers less than this fraction of the labeled slides on
+# either side is treated as an incomplete cache -> task excluded with a reason
+min_cache_coverage = 0.98
+
+# Representation name -> cache subdir under $EAF_WSI_ROOT/caches/wsi_eaf/<cache_key>/<subdir>/<cohort>/
+[representations.full]
+cache_subdir = "titan"
+registry_id = "full_tile__full_wsi"
+role = "baseline"
+
+[representations.eaf_keep15]
+cache_subdir = "src01_keep15"
+registry_id = "eaf_final"
+role = "eaf"
+
+[[tasks]]
+task_id = "external_tcga_cptac_brca_pik3ca"
+biological_group = "brca_pik3ca"
+train_cohorts = ["TCGA-BRCA"]
+test_cohort = "CPTAC-BRCA"
+canonical_task = "pik3ca_mutation"
+tcga_label_column = "pik3ca_mutation"
+cptac_label_column = "PIK3CA_mutation"
+positive_class = "PIK3CA-mutated (label 1)"
+tcga_positive_label = 1
+cptac_positive_label = 1
+pooling_rationale = "Single histotype (breast carcinoma) on both sides; no pooling."
+label_equivalence = "uncertain"
+equivalence_caveat = "Provenance of the CPTAC (PathoBench-derived) labels is not documented; TCGA vs CPTAC label definitions are not verifiably identical (e.g. CPTAC EGFR prevalence is 2.9x TCGA). Results are reported with this caveat, not excluded."
+status = "included"
+exclude_reason = ""
+
+[[tasks]]
+task_id = "external_tcga_cptac_crc_kras"
+biological_group = "crc"
+train_cohorts = ["TCGA-COAD", "TCGA-READ"]
+test_cohort = "CPTAC-COAD"
+canonical_task = "kras_mutation"
+tcga_label_column = "kras_mutation"
+cptac_label_column = "KRAS_mutation"
+positive_class = "KRAS-mutated (label 1)"
+tcga_positive_label = 1
+cptac_positive_label = 1
+pooling_rationale = "TCGA COAD+READ pooled = colorectal adenocarcinoma; test cohort CPTAC-COAD (colon)."
+label_equivalence = "uncertain"
+equivalence_caveat = "Provenance of the CPTAC (PathoBench-derived) labels is not documented; TCGA vs CPTAC label definitions are not verifiably identical (e.g. CPTAC EGFR prevalence is 2.9x TCGA). Results are reported with this caveat, not excluded."
+status = "included"
+exclude_reason = ""
+
+[[tasks]]
+task_id = "external_tcga_cptac_crc_msi"
+biological_group = "crc"
+train_cohorts = ["TCGA-COAD", "TCGA-READ"]
+test_cohort = "CPTAC-COAD"
+canonical_task = "msi_status"
+tcga_label_column = "msi_status"
+cptac_label_column = "MSI_H"
+positive_class = "MSI-high (label 1)"
+tcga_positive_label = 1
+cptac_positive_label = 1
+pooling_rationale = "TCGA COAD+READ pooled = colorectal adenocarcinoma; test cohort CPTAC-COAD (colon)."
+label_equivalence = "uncertain"
+equivalence_caveat = "Provenance of the CPTAC (PathoBench-derived) labels is not documented; TCGA vs CPTAC label definitions are not verifiably identical (e.g. CPTAC EGFR prevalence is 2.9x TCGA). Results are reported with this caveat, not excluded."
+status = "included"
+exclude_reason = ""
+
+[[tasks]]
+task_id = "external_tcga_cptac_luad_egfr"
+biological_group = "luad"
+train_cohorts = ["TCGA-LUAD"]
+test_cohort = "CPTAC-LUAD"
+canonical_task = "egfr_mutation"
+tcga_label_column = "egfr_mutation"
+cptac_label_column = "EGFR_mutation"
+positive_class = "EGFR-mutated (label 1)"
+tcga_positive_label = 1
+cptac_positive_label = 1
+pooling_rationale = "LUAD only on both sides; NO LUAD+LUSC pooling for mutation tasks; CPTAC-LSCC is a different histotype and is not used."
+label_equivalence = "uncertain"
+equivalence_caveat = "Provenance of the CPTAC (PathoBench-derived) labels is not documented; TCGA vs CPTAC label definitions are not verifiably identical (e.g. CPTAC EGFR prevalence is 2.9x TCGA). Results are reported with this caveat, not excluded."
+status = "included"
+exclude_reason = ""
+
+[[tasks]]
+task_id = "external_tcga_cptac_luad_stk11"
+biological_group = "luad"
+train_cohorts = ["TCGA-LUAD"]
+test_cohort = "CPTAC-LUAD"
+canonical_task = "stk11_mutation"
+tcga_label_column = "stk11_mutation"
+cptac_label_column = "STK11_mutation"
+positive_class = "STK11-mutated (label 1)"
+tcga_positive_label = 1
+cptac_positive_label = 1
+pooling_rationale = "LUAD only on both sides; NO LUAD+LUSC pooling for mutation tasks; CPTAC-LSCC is a different histotype and is not used."
+label_equivalence = "uncertain"
+equivalence_caveat = "Provenance of the CPTAC (PathoBench-derived) labels is not documented; TCGA vs CPTAC label definitions are not verifiably identical (e.g. CPTAC EGFR prevalence is 2.9x TCGA). Results are reported with this caveat, not excluded."
+status = "included"
+exclude_reason = ""
+
+[[tasks]]
+task_id = "external_tcga_cptac_luad_tp53"
+biological_group = "luad"
+train_cohorts = ["TCGA-LUAD"]
+test_cohort = "CPTAC-LUAD"
+canonical_task = "tp53_mutation"
+tcga_label_column = "tp53_mutation"
+cptac_label_column = "TP53_mutation"
+positive_class = "TP53-mutated (label 1)"
+tcga_positive_label = 1
+cptac_positive_label = 1
+pooling_rationale = "LUAD only on both sides; NO LUAD+LUSC pooling for mutation tasks; CPTAC-LSCC is a different histotype and is not used."
+label_equivalence = "uncertain"
+equivalence_caveat = "Provenance of the CPTAC (PathoBench-derived) labels is not documented; TCGA vs CPTAC label definitions are not verifiably identical (e.g. CPTAC EGFR prevalence is 2.9x TCGA). Results are reported with this caveat, not excluded."
+status = "included"
+exclude_reason = ""
