@@ -411,12 +411,28 @@ def main(argv=None) -> int:
     out.mkdir(parents=True, exist_ok=True)
     paired = load_paired(run_dir)
 
-    df, weak = build_table(paired, MAIN_METRICS)
-    _write(out, "main_table", df, footnotes(run_dir, weak, flags, MAIN_METRICS))
-    sdf, sweak = build_table(paired, SPATIAL_METRICS)
-    _write(out, "main_table_spatial", sdf, footnotes(run_dir, sweak, flags, SPATIAL_METRICS))
-    figs = make_figures(paired, out / "figures", run_dir)
-    print(f"wrote HEST tables + figures {figs} for {Path(run_dir).name} -> {out}")
+    # Cohorts (breast/kidney) and analyses (primary test split / patient-rotation CV) are never mixed in
+    # one table: the PRIMARY table is breast + primary_test_split, every other (cohort, analysis) pair goes
+    # to tables/<cohort>__<analysis>/.
+    if "cohort" in paired.columns and "analysis" in paired.columns:
+        subsets = {(c, a): g for (c, a), g in paired.groupby(["cohort", "analysis"], sort=True)}
+        primary = subsets.get(("breast", "primary_test_split"))
+        if primary is None:
+            print("ERROR: no breast/primary_test_split rows in paired_deltas.csv", file=sys.stderr)
+            return 2
+        jobs = [(out, primary)] + [(out / "tables" / f"{c}__{a}", g) for (c, a), g in subsets.items()]
+    else:
+        jobs = [(out, paired)]
+    figs = []
+    for dest, sub in jobs:
+        dest.mkdir(parents=True, exist_ok=True)
+        df, weak = build_table(sub, MAIN_METRICS)
+        _write(dest, "main_table", df, footnotes(run_dir, weak, flags, MAIN_METRICS))
+        sdf, sweak = build_table(sub, SPATIAL_METRICS)
+        _write(dest, "main_table_spatial", sdf, footnotes(run_dir, sweak, flags, SPATIAL_METRICS))
+        figs = make_figures(sub, dest / "figures", run_dir)
+    print(f"wrote HEST tables + figures {figs} for {Path(run_dir).name} -> {out} "
+          f"({len(jobs)} table sets; primary = breast/primary_test_split)")
     return 0
 
 

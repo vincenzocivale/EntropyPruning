@@ -101,3 +101,29 @@ def test_maps_when_present(tmp_path):
     d = _fixture(tmp_path, qual=True)
     assert mh.main(["--run-dir", str(d)]) == 0
     assert (d / "figures" / "spatial_map_S1__HALLMARK_A.png").exists()
+
+
+def test_cohorts_and_analyses_are_never_mixed(tmp_path):
+    d = _fixture(tmp_path)
+    p = pd.read_csv(d / "paired_deltas.csv")
+    frames = []
+    for cohort, analysis, shift in [("breast", "primary_test_split", 0.0), ("breast", "secondary_patient_cv", 0.1),
+                                    ("kidney", "primary_test_split", 0.2)]:
+        f = p.copy()
+        f["cohort"], f["analysis"] = cohort, analysis
+        f["mean_eaf"] = f["mean_eaf"] + shift
+        frames.append(f)
+    pd.concat(frames).to_csv(d / "paired_deltas.csv", index=False)
+    assert mh.main(["--run-dir", str(d)]) == 0
+    main = pd.read_csv(d / "main_table.csv")
+    assert len(main[main["Program"].astype(str).str.startswith("HALLMARK_A")]) == 1  # one row per program: no mixing
+    for sub in ("breast__primary_test_split", "breast__secondary_patient_cv", "kidney__primary_test_split"):
+        assert (d / "tables" / sub / "main_table.csv").exists()
+
+
+def test_refuses_when_primary_subset_missing(tmp_path):
+    d = _fixture(tmp_path)
+    p = pd.read_csv(d / "paired_deltas.csv")
+    p["cohort"], p["analysis"] = "kidney", "primary_test_split"
+    p.to_csv(d / "paired_deltas.csv", index=False)
+    assert mh.main(["--run-dir", str(d)]) == 2
