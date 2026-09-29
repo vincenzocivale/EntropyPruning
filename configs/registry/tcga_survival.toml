@@ -1,0 +1,87 @@
+version = 1
+# TCGA patient-level survival benchmark `tcga_survival_v1` -- Full (TITAN) vs EAF keep15.
+#
+# FROZEN ANALYSIS PLAN. Every rule below is fixed BEFORE any metric is computed;
+# nothing here may be changed after looking at results (add tcga_survival_v2
+# instead). TCGA is DOWNSTREAM EVALUATION ONLY: never used for EAF training,
+# checkpoint selection or configuration selection. No decision in this file
+# (or in the code that reads it) depends on model performance.
+#
+# The file is parsed by tomllib/tomli when available and by a tiny fallback
+# parser otherwise (isolated python<3.11 envs), so keep it flat: `[section]`,
+# `key = value`, values = JSON-compatible scalars/lists, comments on own lines.
+
+[benchmark]
+benchmark_id = "tcga_survival_v1"
+status = "frozen"
+tcga_used_for_training = false
+cache_key = "tcga_v1"
+# relative to $EAF_WSI_ROOT (override: --clinical-file)
+clinical_relpath = "datasets/downstream/wsi_level/tcga_v1_clinical/tcga_cdr_survival.csv"
+provenance_name = "tcga_cdr_provenance.json"
+
+# Cache sub-directories under $EAF_WSI_ROOT/caches/wsi_eaf/<cache_key>/<subdir>/<TCGA-COHORT>/
+[representations]
+baseline_name = "full"
+baseline_subdir = "titan"
+eaf_name = "eaf_keep15"
+eaf_subdir = "src01_keep15"
+
+[cohorts]
+# TCGA-CDR `type` values, each analysed SEPARATELY
+separate = ["BRCA", "COAD", "READ", "STAD", "LUAD", "LUSC"]
+# secondary analysis, clearly labelled cohort='CRC(COAD+READ)'; no other pooling
+include_crc = true
+
+[endpoints]
+# primary / secondary / supplementary (supplementary only if event-eligible)
+list = ["PFI", "OS", "DSS"]
+tier_PFI = "primary"
+tier_OS = "secondary"
+tier_DSS = "supplementary"
+
+[eligibility]
+# by number of EVENTS among included patients (both representations, valid endpoint)
+#   < min_events_excluded            -> excluded
+#   [min_events_excluded, primary)   -> secondary_low_power
+#   >= min_events_primary            -> primary
+min_events_excluded = 20
+min_events_primary = 40
+
+[cv]
+n_folds = 5
+seeds = [42, 43, 44, 45, 46]
+# fold is skipped (never modified) if train events < min_train_events, test events < min_test_events,
+# or the TRAIN censoring distribution is degenerate (tau_eff <= lowest IBS grid time)
+min_train_events = 10
+min_test_events = 3
+# a seed contributes only if at least this many folds are usable
+min_usable_folds_per_seed = 3
+
+[bootstrap]
+# ONE patient resample per replicate, shared by Full, EAF and all seeds;
+# per replicate the metric delta is averaged over the seeds
+n_bootstrap = 2000
+seed = 20260929
+ci_level = 0.95
+
+[cox]
+# L2-regularised Cox PH (Breslow); alpha chosen by inner stratified CV on the TRAIN fold only
+# (mean Harrell C, ties -> larger alpha). Standardisation fit on the TRAIN fold only. No PCA.
+alpha_grid = [0.01, 0.1, 1.0, 10.0, 100.0]
+inner_folds = 3
+max_iter = 300
+
+[metrics]
+# tau = tau_quantile of ALL follow-up times of the TRAIN fold, then truncated to the last train
+# time at which the TRAIN Kaplan-Meier censoring survival G >= g_floor. Never uses test data.
+tau_quantile = 0.75
+g_floor = 0.05
+# IBS: grid = ibs_n_points equally spaced times in [lo, tau_eff],
+# lo = ibs_lo_quantile of the TRAIN event times (train-only, deterministic);
+# survival = Breslow baseline of the train fold. A fold's IBS is reported as not computable
+# (IBS only; C-indices unaffected) if the test fold has fewer than
+# ibs_min_test_events_in_window events inside [lo, tau_eff].
+ibs_n_points = 20
+ibs_lo_quantile = 0.10
+ibs_min_test_events_in_window = 3

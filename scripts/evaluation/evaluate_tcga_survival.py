@@ -1,24 +1,25 @@
 #!/usr/bin/env python
-"""TCGA patient-level survival evaluation (OS / PFI): Full vs EAF, paired.
+"""TCGA patient-level survival benchmark `tcga_survival_v1`: Full (TITAN) vs EAF keep15, paired.
 
 Downstream EVALUATION ONLY -- TCGA is never used for EAF training or selection.
+The whole analysis plan is frozen in ``configs/registry/tcga_survival.toml``
+(and documented in ``src/wsi_pipeline/tcga_survival_protocol.py``); no rule
+depends on performance.
 
 Inputs
-------
-* Slide embeddings: ``$EAF_WSI_ROOT/caches/wsi_eaf/<cache_key>/<cache_subdir>/<cohort>/<slide_id>.{npyd,h5}``
-  with representation -> cache_subdir resolved from ``configs/registry/tcga_benchmark.toml``
-  (``[representations.*]``; built-in defaults identical to that file are used if it is absent):
-  full=titan, eaf_keep20=src01_keep20, eaf_keep15=src01_keep15, eaf_keep10=src01_keep10.
-* Clinical survival table (REAL data only, never synthesised), first match wins:
-  1. ``--clinical-file`` (CSV/TSV; TCGA-CDR style: ``bcr_patient_barcode,type,OS,OS.time,PFI,PFI.time``,
-     or ``patient_id,OS_time,OS_event,PFI_time,PFI_event``; ``type`` column filters the cohort);
-  2. ``<labels-root>/<cohort>/labels/survival.csv`` (same columns).
-  Times are in days; event 1 = event observed, 0 = censored.
+  * clinical table (TCGA-CDR original columns bcr_patient_barcode,type,OS,OS.time,DSS,DSS.time,PFI,PFI.time):
+    $EAF_WSI_ROOT/datasets/downstream/wsi_level/tcga_v1_clinical/tcga_cdr_survival.csv (--clinical-file overrides)
+  * slide embeddings ($EAF_WSI_ROOT/caches/wsi_eaf/tcga_v1/{titan,src01_keep15}/TCGA-<COHORT>/<slide>.npyd)
 
-Outputs (new directory ``$EAF_WSI_ROOT/results/wsi_evaluation/tcga_survival_v1/<run_id>/``)
-  predictions.csv, metrics_long.csv, paired_deltas.csv, skipped.csv, run.json.
+Output (new dir, never overwritten):
+  $EAF_WSI_ROOT/results/wsi_evaluation/tcga_survival/tcga_survival_v1/<UTC-ts>__full_vs_eaf_keep15/
+    survival_audit.csv task_results.csv paired_deltas.csv exclusions.csv split_audit.csv predictions.csv
+    metrics_per_fold.csv run_provenance.json  RUN_COMPLETE.json (LAST, only on success) | RUN_ABORTED.json
 
-Use ``--dry-run`` to print data availability / would-be skips without fitting or writing.
+Example:
+  python scripts/evaluation/evaluate_tcga_survival.py --dry-run
+  python scripts/evaluation/evaluate_tcga_survival.py --metrics-validated-report \\
+      $EAF_WSI_ROOT/results/audits/tcga_survival/metric_validation.json
 """
 from __future__ import annotations
 
@@ -26,228 +27,210 @@ import argparse
 import csv
 import json
 import os
-import subprocess
 import sys
 import time as time_mod
+from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
-from src.wsi_pipeline import tcga_survival as ts  # noqa: E402
+from src.wsi_pipeline import tcga_survival_protocol as sp  # noqa: E402
 
-BENCHMARK_ID = "tcga_survival_v1"
-DEFAULT_COHORTS = ("TCGA-BRCA", "TCGA-COAD", "TCGA-READ", "TCGA-STAD", "TCGA-LUAD", "TCGA-LUSC")
-DEFAULT_REPRESENTATIONS = ("full", "eaf_keep20", "eaf_keep15", "eaf_keep10")
-# Identical to configs/registry/tcga_benchmark.toml [representations.*]; used only if that file is unreadable.
-BUILTIN_REPRESENTATIONS = {"full": "titan", "eaf_keep20": "src01_keep20", "eaf_keep15": "src01_keep15", "eaf_keep10": "src01_keep10"}
-BUILTIN_CACHE_KEY = "tcga_v1"
+RESULTS_SUBPATH = Path("results") / "wsi_evaluation" / "tcga_survival" / "tcga_survival_v1"
 
 
-def load_representation_map(config: Path) -> tuple[dict[str, str], str]:
-    try:
-        try:
-            import tomllib
-        except ModuleNotFoundError:  # py<3.11
-            import tomli as tomllib  # type: ignore
-        data = tomllib.loads(config.read_text(encoding="utf-8"))
-        reps = {name: spec["cache_subdir"] for name, spec in data["representations"].items()}
-        return reps, str(data.get("benchmark", {}).get("cache_key", BUILTIN_CACHE_KEY))
-    except Exception:
-        return dict(BUILTIN_REPRESENTATIONS), BUILTIN_CACHE_KEY
+def default_load_embedding(cohort_dir: Path, slide_id: str) -> np.ndarray | None:
+    """Slide embedding of one slide (.npyd preferred, .h5 fallback); torch-free."""
+    from src.wsi_pipeline.numpy_store import preferred_path, read_array
 
-
-def list_cache_slides(cohort_dir: Path) -> list[str]:
-    if not cohort_dir.is_dir():
-        return []
-    ids = {p.name.removesuffix(".npyd").removesuffix(".h5") for p in cohort_dir.iterdir()
-           if p.name.endswith((".npyd", ".h5")) and p.name.startswith("TCGA-")}
-    return sorted(s for s in ids if ts.is_tumour_slide(s))
-
-
-def load_embedding(cohort_dir: Path, slide_id: str) -> np.ndarray | None:
-    from src.wsi_pipeline.io import read_wsi_output_record
-    from src.wsi_pipeline.numpy_store import preferred_path
-
-    path = preferred_path(cohort_dir / f"{slide_id}.h5")
+    path = preferred_path(Path(cohort_dir) / f"{slide_id}.h5")
     if not path.exists():
         return None
-    return np.asarray(read_wsi_output_record(path).slide_embedding, dtype=np.float32).reshape(-1)
-
-
-def find_clinical(cohort: str, clinical_file: Path | None, labels_root: Path) -> Path | None:
-    if clinical_file is not None:
-        return clinical_file if clinical_file.is_file() else None
-    cand = labels_root / cohort / "labels" / "survival.csv"
-    return cand if cand.is_file() else None
-
-
-def write_csv(path: Path, rows: list[dict], fields: list[str] | None = None) -> None:
-    fields = fields or sorted({k for r in rows for k in r})
-    with open(path, "w", newline="", encoding="utf-8") as handle:
-        writer = csv.DictWriter(handle, fieldnames=fields)
-        writer.writeheader()
-        writer.writerows(rows)
-
-
-SKIPPED_FIELDS = ["cohort", "endpoint", "representation", "scope", "reason", "detail"]
-
-
-def git_commit() -> str:
     try:
-        return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=Path(__file__).resolve().parents[2], text=True).strip()
-    except Exception:
-        return "unknown"
+        return np.asarray(read_array(path, "slide_embedding"), dtype=np.float32).reshape(-1)
+    except Exception:  # noqa: BLE001  (caller treats None as a hard pairing error)
+        return None
+
+
+def write_csv(path: Path, fields, rows) -> None:
+    with open(path, "w", newline="", encoding="utf-8") as fh:
+        w = csv.DictWriter(fh, fieldnames=list(fields), extrasaction="ignore")
+        w.writeheader()
+        w.writerows(rows)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--config", type=Path, default=None, help="default configs/registry/tcga_survival.toml")
+    p.add_argument("--data-root", type=Path, default=None, help="default $EAF_WSI_ROOT")
+    p.add_argument("--clinical-file", type=Path, default=None)
+    p.add_argument("--cohorts", nargs="+", default=None, help="BRCA COAD READ STAD LUAD LUSC and/or CRC (= COAD+READ, secondary)")
+    p.add_argument("--no-crc", action="store_true", help="drop the secondary CRC(COAD+READ) analysis from the default cohort list")
+    p.add_argument("--endpoints", nargs="+", default=None, help="default PFI OS DSS")
+    p.add_argument("--seeds", type=int, nargs="+", default=None)
+    p.add_argument("--n-bootstrap", type=int, default=None)
+    p.add_argument("--out-root", type=Path, default=None, help=f"parent of the run dir; default <data-root>/{RESULTS_SUBPATH}")
+    p.add_argument("--metrics-backend", choices=("auto", "numpy", "sksurv"), default="auto")
+    p.add_argument("--metrics-validated-report", type=Path, default=None,
+                   help="metric_validation.json of the sksurv reference tests; survival_metrics_validated is true only if all_within_tolerance is true")
+    p.add_argument("--dry-run", action="store_true", help="print eligibility per cohort x endpoint from real data; train nothing, write nothing")
+    return p
+
+
+def _fmt(v) -> str:
+    return f"{v:.3f}" if isinstance(v, float) else str(v)
+
+
+def plan(args, cfg, root: Path, clinical: Path):
+    cache_root = root / "caches" / "wsi_eaf" / cfg.cache_key
+    rows, fields = sp.read_clinical(clinical)
+    labels = list(args.cohorts) if args.cohorts else list(cfg.cohorts) + ([sp.CRC_LABEL] if cfg.include_crc and not args.no_crc else [])
+    endpoints = list(args.endpoints) if args.endpoints else list(cfg.endpoints)
+    audits, plans, exclusions = [], [], []
+    for lab in labels:
+        label = sp.cohort_label(lab)
+        inv = sp.build_inventory(label, cache_root, cfg)
+        for ep in endpoints:
+            d = sp.prepare_endpoint(label, ep, inv, rows, fields, cfg)
+            audits.append(d.audit)
+            if d.runnable:
+                plans.append((d, inv))
+            else:
+                exclusions.append({"cohort": label, "endpoint": ep, "reason": d.reason})
+    return audits, plans, exclusions
+
+
+def print_audit(audits) -> None:
+    cols = ("cohort", "endpoint", "endpoint_tier", "n_patients_cdr", "n_with_full", "n_with_eaf", "n_valid", "n_events", "event_rate",
+            "median_followup", "n_patients_multi_wsi", "eligibility", "reason")
+    print("\t".join(cols))
+    for a in audits:
+        print("\t".join(_fmt(a.get(c, "")) for c in cols))
+
+
+def evaluate(args, *, load_embedding=default_load_embedding) -> int:
+    cfg = sp.load_survival_config(args.config)
+    if args.seeds:
+        cfg = cfg.replace(seeds=tuple(args.seeds))
+    if args.n_bootstrap is not None:
+        cfg = cfg.replace(n_bootstrap=int(args.n_bootstrap))
+    root = Path(args.data_root or os.environ.get("EAF_WSI_ROOT", ""))
+    if not str(root):
+        raise SystemExit("set --data-root or $EAF_WSI_ROOT")
+    clinical = Path(args.clinical_file) if args.clinical_file else root / cfg.clinical_relpath
+    if not clinical.is_file():
+        raise SystemExit(f"clinical file not found: {clinical} (produce it with scripts/data/import_tcga_cdr.py or pass --clinical-file)")
+    prov_ok, prov_info = sp.check_clinical_provenance(clinical, cfg.provenance_name)
+    valid_ok, valid_info = sp.read_metrics_validation(args.metrics_validated_report)
+    backend = sp.resolve_backend(args.metrics_backend)
+
+    audits, plans, exclusions = plan(args, cfg, root, clinical)
+    print(f"benchmark={cfg.benchmark_id} full={cfg.baseline_subdir} eaf={cfg.eaf_subdir} seeds={list(cfg.seeds)} folds={cfg.n_folds} "
+          f"n_bootstrap={cfg.n_bootstrap} backend={backend.label}")
+    print(f"clinical={clinical} provenance_ok={prov_ok} metrics_validated={valid_ok}")
+    print_audit(audits)
+    n_by = {k: sum(1 for d, _ in plans if d.eligibility == k) for k in ("primary", "secondary_low_power")}
+    if args.dry_run:
+        print(f"dry-run: {len(plans)} cohort x endpoint would run (primary={n_by['primary']}, secondary_low_power={n_by['secondary_low_power']}), "
+              f"{len(exclusions)} excluded. Nothing written.")
+        return 0
+    if not plans:
+        print("error: no runnable cohort x endpoint (see reasons above)", file=sys.stderr)
+        return 2
+
+    ts_utc = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    base = Path(args.out_root) if args.out_root else root / RESULTS_SUBPATH
+    out_dir = base / f"{ts_utc}__{cfg.baseline_name}_vs_{cfg.eaf_name}"
+    out_dir.mkdir(parents=True, exist_ok=False)
+    try:
+        _run(args, cfg, root, clinical, prov_ok, prov_info, valid_ok, valid_info, backend, audits, plans, exclusions, out_dir, load_embedding)
+    except BaseException as exc:  # incl. SystemExit; RUN_COMPLETE.json is never written on failure
+        (out_dir / "RUN_ABORTED.json").write_text(json.dumps(
+            {"status": "aborted", "reason": f"{type(exc).__name__}: {exc}", "utc": datetime.now(timezone.utc).isoformat()}, indent=2))
+        raise
+    return 0
+
+
+def _run(args, cfg, root, clinical, prov_ok, prov_info, valid_ok, valid_info, backend, audits, plans, exclusions, out_dir, load_embedding) -> None:
+    t0 = time_mod.time()
+    task_rows, delta_rows, pred_rows, fold_rows, split_rows = [], [], [], [], []
+    n_run = 0
+    memo: dict = {}
+
+    def cached_loader(cohort_dir, sid):
+        key = (str(cohort_dir), sid)
+        if key not in memo:
+            memo[key] = load_embedding(cohort_dir, sid)
+        return memo[key]
+
+    last_cohort = None
+    for data, inv in plans:
+        if data.cohort != last_cohort:
+            memo.clear()
+            last_cohort = data.cohort
+        X_full, X_eaf = sp.build_features(data, inv, cached_loader)
+        out = sp.evaluate_paired_endpoint(data.cohort, data.endpoint, data.patient_ids, data.time, data.event, X_full, X_eaf, cfg,
+                                          backend=backend)
+        pred_rows += out.predictions
+        fold_rows += out.fold_metrics
+        split_rows += out.split_audit
+        if out.bootstrap is None:
+            exclusions.append({"cohort": data.cohort, "endpoint": data.endpoint,
+                               "reason": "no_valid_seed: " + "; ".join(f"{s}: {r}" for s, r in out.seeds_skipped.items())})
+            continue
+        tr, dr = sp.outcome_rows(data, out, cfg)
+        task_rows += tr
+        delta_rows += dr
+        n_run += 1
+        u = next(r for r in dr if r["metric"] == "uno_c")
+        print(f"  done {data.cohort} {data.endpoint} [{data.eligibility}] n={data.audit['n_valid']} events={data.audit['n_events']} "
+              f"dUnoC={u['delta_mean']:+.4f} CI[{u['ci_low']:+.4f},{u['ci_high']:+.4f}] ({time_mod.time() - t0:.0f}s)", flush=True)
+
+    audit_ok = sp.split_audit_ok(split_rows)
+    write_csv(out_dir / "split_audit.csv", sp.SPLIT_FIELDS, split_rows)
+    write_csv(out_dir / "predictions.csv", sp.PRED_FIELDS, pred_rows)
+    if not audit_ok:
+        raise sp.SurvivalProtocolError("split audit failed: Full/EAF splits differ, patients overlap, or a train-only flag is false (see split_audit.csv)")
+    write_csv(out_dir / "survival_audit.csv", sp.AUDIT_FIELDS, audits)
+    write_csv(out_dir / "task_results.csv", sp.TASK_FIELDS, task_rows)
+    write_csv(out_dir / "paired_deltas.csv", sp.DELTA_FIELDS, delta_rows)
+    write_csv(out_dir / "exclusions.csv", sp.EXCLUSION_FIELDS, exclusions)
+    write_csv(out_dir / "metrics_per_fold.csv", sp.FOLD_METRIC_FIELDS, fold_rows)
+
+    cfg_path = Path(args.config) if args.config else sp.DEFAULT_CONFIG_PATH
+    cache_root = root / "caches" / "wsi_eaf" / cfg.cache_key
+    (out_dir / "run_provenance.json").write_text(json.dumps({
+        "schema": "eaf.tcga_survival_run.v1", "benchmark_id": cfg.benchmark_id, "git_sha": sp.git_sha(REPO_ROOT), "command": " ".join(sys.argv),
+        "seeds": list(cfg.seeds), "n_folds": cfg.n_folds, "n_bootstrap": cfg.n_bootstrap, "bootstrap_seed": cfg.bootstrap_seed,
+        "bootstrap": "patient-level, one shared draw per replicate across Full/EAF and seeds, delta averaged over seeds; per-fold train censoring model/tau fixed (not re-estimated)",
+        "config_path": str(cfg_path), "config_sha256": sp.file_sha256(cfg_path), "clinical_file": str(clinical), "clinical_sha256": sp.file_sha256(clinical),
+        "clinical_provenance_ok": prov_ok, "clinical_provenance": prov_info,
+        "cache_roots": {cfg.baseline_name: str(cache_root / cfg.baseline_subdir), cfg.eaf_name: str(cache_root / cfg.eaf_subdir)},
+        "metrics_backend": {"per_fold": backend.label, "pooled_and_bootstrap": "numpy (src/wsi_pipeline/tcga_survival.py)",
+                            "sksurv_crosscheck_max_abs_diff": backend.max_abs_diff if backend.name == "sksurv" else None,
+                            "sksurv_folds_checked": backend.n_checked, "sksurv_fallbacks": backend.fallbacks[:20], "n_sksurv_fallbacks": len(backend.fallbacks)},
+        "metrics_validation": valid_info, "tcga_used_for_training": False,
+        "protocol": {"tau_quantile": cfg.tau_quantile, "g_floor": cfg.g_floor, "alpha_grid": list(cfg.alpha_grid), "inner_folds": cfg.inner_folds,
+                     "ibs_n_points": cfg.ibs_n_points, "ibs_lo_quantile": cfg.ibs_lo_quantile, "min_events_excluded": cfg.min_events_excluded,
+                     "min_events_primary": cfg.min_events_primary},
+        "timing_s": round(time_mod.time() - t0, 1), "utc": datetime.now(timezone.utc).isoformat(),
+    }, indent=2, default=str))
+
+    # written LAST, only on full success
+    (out_dir / "RUN_COMPLETE.json").write_text(json.dumps({
+        "status": "complete", "completed_utc": datetime.now(timezone.utc).isoformat(), "audit_ok": audit_ok,
+        "patient_pairing_ok": bool(all(r["full_eaf_same_patients"] is True for r in split_rows)),
+        "survival_metrics_validated": bool(valid_ok), "clinical_provenance_ok": bool(prov_ok), "n_cohort_endpoints_run": n_run,
+        "n_excluded": len(exclusions), "seeds": list(cfg.seeds), "representation": cfg.eaf_name, "metrics_backend": backend.label}, indent=2))
+    print(f"wrote {out_dir}")
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--data-root", type=Path, default=None, help="Defaults to $EAF_WSI_ROOT")
-    p.add_argument("--labels-root", type=Path, default=None, help="Default <data-root>/datasets/downstream/wsi_level")
-    p.add_argument("--benchmark-config", type=Path, default=Path(__file__).resolve().parents[2] / "configs/registry/tcga_benchmark.toml")
-    p.add_argument("--clinical-file", type=Path, default=None, help="TCGA-CDR-style CSV/TSV (see module doc)")
-    p.add_argument("--cohorts", nargs="+", default=list(DEFAULT_COHORTS))
-    p.add_argument("--endpoints", nargs="+", default=list(ts.ENDPOINTS), choices=list(ts.ENDPOINTS))
-    p.add_argument("--representations", nargs="+", default=list(DEFAULT_REPRESENTATIONS))
-    p.add_argument("--baseline", default="full")
-    p.add_argument("--folds", type=int, default=5)
-    p.add_argument("--seed", type=int, default=42)
-    p.add_argument("--n-bootstrap", type=int, default=1000)
-    p.add_argument("--min-events", type=int, default=ts.MIN_EVENTS_DEFAULT)
-    p.add_argument("--min-usable-folds", type=int, default=ts.MIN_USABLE_FOLDS_DEFAULT)
-    p.add_argument("--alpha", type=float, default=None, help="Fixed Cox L2 penalty; default: inner-CV selection on the training fold")
-    p.add_argument("--alpha-grid", type=float, nargs="+", default=list(ts.ALPHA_GRID_DEFAULT))
-    p.add_argument("--tau", type=float, default=None, help="Uno/IBS horizon in days (default: --tau-quantile of observed follow-up per cohort/endpoint)")
-    p.add_argument("--tau-quantile", type=float, default=ts.TAU_QUANTILE_DEFAULT)
-    p.add_argument("--output-dir", type=Path, default=None, help="Default <data-root>/results/wsi_evaluation/tcga_survival_v1/<run-id>")
-    p.add_argument("--run-id", default=None)
-    p.add_argument("--dry-run", action="store_true", help="Report availability and would-be skips; fit nothing, write nothing")
-    args = p.parse_args(argv)
-
-    root = args.data_root or (Path(os.environ["EAF_WSI_ROOT"]) if os.environ.get("EAF_WSI_ROOT") else None)
-    if root is None:
-        raise SystemExit("Pass --data-root or set EAF_WSI_ROOT")
-    root = Path(root).expanduser().resolve()
-    labels_root = args.labels_root or root / "datasets" / "downstream" / "wsi_level"
-    rep_map, cache_key = load_representation_map(args.benchmark_config)
-    unknown = [r for r in args.representations if r not in rep_map]
-    if unknown:
-        raise SystemExit(f"unknown representation(s) {unknown}; available: {sorted(rep_map)}")
-    if args.baseline not in args.representations:
-        raise SystemExit("--baseline must be one of --representations")
-    cache_root = root / "caches" / "wsi_eaf" / cache_key
-
-    all_pred: list[dict] = []
-    all_metrics: list[dict] = []
-    all_deltas: list[dict] = []
-    all_skipped: list[dict] = []
-    availability: list[dict] = []
-
-    for cohort in args.cohorts:
-        clinical_path = find_clinical(cohort, args.clinical_file, labels_root)
-        rows = fieldnames = None
-        if clinical_path is not None:
-            rows, fieldnames = ts.read_clinical_table(clinical_path, cohort=cohort)
-        # slide inventory per representation (directory listing only)
-        slides = {rep: list_cache_slides(cache_root / rep_map[rep] / cohort) for rep in args.representations}
-        present = [r for r in args.representations if slides[r]]
-        common = sorted(set.intersection(*(set(slides[r]) for r in present))) if present else []
-        patients_slides: dict[str, list[str]] = {}
-        for sid in common:
-            patients_slides.setdefault(ts.tcga_patient_id(sid), []).append(sid)
-
-        for endpoint in args.endpoints:
-            def skip(reason, detail="", representation="", scope="cohort_endpoint"):
-                all_skipped.append({"cohort": cohort, "endpoint": endpoint, "representation": representation, "scope": scope, "reason": reason, "detail": detail})
-
-            info = {"cohort": cohort, "endpoint": endpoint, "clinical_file": str(clinical_path) if clinical_path else "",
-                    "reps_with_embeddings": present, "n_common_slides": len(common), "n_patients_embedded": len(patients_slides),
-                    "n_patients_labeled": 0, "n_patients_evaluable": 0, "n_events": 0, "status": "", "reason": ""}
-            for rep in args.representations:
-                if rep not in present:
-                    skip(ts.SKIP_EMBEDDINGS_MISSING, f"no slide embeddings under {cache_root / rep_map[rep] / cohort}", rep, "representation")
-            eaf_present = [r for r in present if r != args.baseline]
-            if clinical_path is None:
-                skip(ts.SKIP_CLINICAL_MISSING, f"no clinical survival table (looked for --clinical-file / {labels_root / cohort / 'labels' / 'survival.csv'})")
-                info.update(status="skipped", reason=ts.SKIP_CLINICAL_MISSING)
-                availability.append(info)
-                continue
-            clean, why = ts.load_endpoint_from_rows(rows, fieldnames, endpoint)
-            if clean is None:
-                skip(why, f"file={clinical_path} columns={fieldnames}")
-                info.update(status="skipped", reason=why)
-                availability.append(info)
-                continue
-            info["n_patients_labeled"] = len(clean.patient_ids)
-            info["dropped"] = clean.dropped
-            if args.baseline not in present or not eaf_present:
-                skip(ts.SKIP_EMBEDDINGS_MISSING, f"need baseline {args.baseline!r} and >=1 EAF representation; present={present}")
-                info.update(status="skipped", reason=ts.SKIP_EMBEDDINGS_MISSING)
-                availability.append(info)
-                continue
-            keep = [i for i, pid in enumerate(clean.patient_ids) if pid in patients_slides]
-            if not keep:
-                skip(ts.SKIP_NO_COMMON_PATIENTS, "no labeled patient has embeddings in every available representation")
-                info.update(status="skipped", reason=ts.SKIP_NO_COMMON_PATIENTS)
-                availability.append(info)
-                continue
-            pids = [clean.patient_ids[i] for i in keep]
-            time_arr, event_arr = clean.time[keep], clean.event[keep]
-            info.update(n_patients_evaluable=len(pids), n_events=int(event_arr.sum()))
-            folds = ts.make_patient_folds(pids, event_arr, n_folds=args.folds, seed=args.seed)
-            reason, detail = ts.precheck_endpoint(event_arr, folds, args.folds, min_events=args.min_events, min_usable_folds=args.min_usable_folds)
-            if reason:
-                skip(reason, detail)
-                info.update(status="skipped", reason=reason)
-                availability.append(info)
-                continue
-            info.update(status="dry_run_ok" if args.dry_run else "ok")
-            availability.append(info)
-            if args.dry_run:
-                continue
-
-            features = {}
-            n_slides = {pid: len(patients_slides[pid]) for pid in pids}
-            for rep in present:
-                cdir = cache_root / rep_map[rep] / cohort
-                sids = [s for pid in pids for s in patients_slides[pid]]
-                emb = np.stack([load_embedding(cdir, s) for s in sids])
-                pid_order, X, _ = ts.aggregate_patient_embeddings(sids, emb)
-                assert pid_order == pids
-                features[rep] = X
-            res = ts.evaluate_endpoint(
-                cohort, endpoint, pids, time_arr, event_arr, features, baseline=args.baseline, n_slides=n_slides,
-                n_folds=args.folds, seed=args.seed, n_bootstrap=args.n_bootstrap, min_events=args.min_events,
-                min_usable_folds=args.min_usable_folds, alpha=args.alpha, alpha_grid=args.alpha_grid, tau=args.tau, tau_quantile=args.tau_quantile,
-            )
-            all_pred += res.predictions
-            all_metrics += res.metrics
-            all_deltas += res.deltas
-            all_skipped += res.skipped
-            print(f"[{cohort} {endpoint}] patients={len(pids)} events={int(event_arr.sum())} deltas={len(res.deltas)}", flush=True)
-
-    print(json.dumps(availability, indent=1, default=str))
-    if args.dry_run:
-        print(f"dry-run: {sum(a['status'] == 'dry_run_ok' for a in availability)} cohort/endpoint(s) runnable, "
-              f"{len(all_skipped)} skip record(s); nothing written")
-        return 0
-
-    run_id = args.run_id or time_mod.strftime("%Y%m%d_%H%M%S")
-    out_dir = args.output_dir or root / "results" / "wsi_evaluation" / BENCHMARK_ID / run_id
-    out_dir.mkdir(parents=True, exist_ok=False)
-    write_csv(out_dir / "predictions.csv", all_pred)
-    write_csv(out_dir / "metrics_long.csv", all_metrics)
-    write_csv(out_dir / "paired_deltas.csv", all_deltas)
-    write_csv(out_dir / "skipped.csv", all_skipped, SKIPPED_FIELDS)
-    (out_dir / "run.json").write_text(json.dumps({
-        "benchmark_id": BENCHMARK_ID, "git_commit": git_commit(), "args": {k: str(v) for k, v in vars(args).items()},
-        "thresholds": {"min_events": args.min_events, "min_usable_folds": args.min_usable_folds, "min_train_events_fold": ts.MIN_TRAIN_EVENTS_FOLD,
-                       "min_test_events_fold": ts.MIN_TEST_EVENTS_FOLD, "g_floor": ts.G_FLOOR, "tau_quantile": args.tau_quantile},
-        "representations": {r: rep_map[r] for r in args.representations}, "availability": availability,
-    }, indent=1, default=str))
-    print(f"wrote {out_dir}")
-    return 0
+    return evaluate(build_parser().parse_args(argv))
 
 
 if __name__ == "__main__":
