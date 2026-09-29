@@ -92,3 +92,22 @@ def test_measurements_and_survival(tmp_path):
     rows = [r for r in csv.DictReader((tmp_path / "out/frontier.csv").open()) if r["config"] == "eaf_keep15"]
     assert {r["family"] for r in rows} == {"subtyping", "survival"}
     assert float(rows[0]["runtime"]) == 3.0 and abs(float(rows[0]["throughput"]) - 1 / 3) < 1e-9
+
+
+def test_compute_retained_is_measured_flops_ratio_never_keep_product(tmp_path):
+    from src.wsi_pipeline import tcga_frontier as tf
+
+    csv_path = tmp_path / "m.csv"
+    csv_path.write_text(
+        "representation,end_to_end_latency_seconds,estimated_tile_flops,estimated_wsi_flops\n"
+        "full_tile__full_wsi,10,800,200\n"
+        "eaf_final,4,150,50\n"
+    )
+    m = tf.load_measurements(csv_path)
+    assert m["eaf_keep15"]["compute_retained"] == 0.2
+    assert m["eaf_keep15"]["speedup"] == 2.5
+    # no FLOPs measured -> null, not 0.15*0.15
+    csv_path.write_text("representation,end_to_end_latency_seconds\nfull,10\neaf_final,4\n")
+    m = tf.load_measurements(csv_path)
+    assert m["eaf_keep15"]["compute_retained"] is None
+    assert m["eaf_keep15"]["speedup"] == 2.5

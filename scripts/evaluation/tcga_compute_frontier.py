@@ -75,7 +75,7 @@ def main(argv=None) -> int:
             "paired_deltas": str(a.paired_deltas) if a.paired_deltas else None,
             "survival_paired_deltas": str(a.survival_paired_deltas) if a.survival_paired_deltas else None,
             "measurements": str(meas_path) if measurements else None},
-        "compute_retained_definition": "efficiency.overall_retention(tile_keep, wsi_keep), nominal analytic token retention; FLOPs not modelled",
+        "compute_retained_definition": "measured only: sum(estimated_tile_flops+estimated_wsi_flops) ratio to Full; null if not measured. tile_keep/wsi_keep are nominal knobs on different axes and are NOT multiplied",
         "throughput_runtime_definition": "median end_to_end_latency_seconds from wsi_efficiency_v1 per_slide_metrics.csv; throughput=1/runtime; null when not measured",
         "configs": inspected, "family_summary": fam_summary, "n_rows": len(rows),
         "plots": [str(x) for x in plots]})

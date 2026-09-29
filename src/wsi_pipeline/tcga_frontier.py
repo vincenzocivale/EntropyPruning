@@ -30,7 +30,6 @@ try:  # py>=3.11
 except ModuleNotFoundError:  # pragma: no cover
     import tomli as tomllib  # type: ignore
 
-from src.wsi_pipeline.efficiency import overall_retention
 
 SELECTION_SOURCE = "histai_val_loss_only"
 FULL_CONFIG = "full"
@@ -41,10 +40,10 @@ DELTA_COLUMNS = (
     "delta", "ci_low", "ci_high", "n_slides", "n_patients",
 )
 FRONTIER_COLUMNS = (
-    "config", "keep_ratio", "compute_retained", "throughput", "runtime",
+    "config", "keep_ratio", "compute_retained", "speedup", "throughput", "runtime",
     "family", "metric", "delta", "ci_low", "ci_high", "status",
     "task_id", "n_slides", "n_patients", "throughput_null_reason",
-    "runtime_null_reason", "tile_retention", "wsi_retention",
+    "runtime_null_reason", "compute_retained_null_reason", "tile_keep", "wsi_keep",
 )
 DEFAULT_KEEPS = (0.20, 0.15, 0.10)
 
@@ -176,13 +175,15 @@ def inspect_config(config: str, registry: FrozenRegistry, root: Path) -> dict:
 # ---------------------------------------------------------------------------
 
 
-def compute_retained(keep_ratio: float) -> tuple[float, float, float]:
-    """(overall, tile, wsi) token retention via efficiency.overall_retention.
+def nominal_keep_knobs(keep_ratio: float) -> tuple[float, float]:
+    """(tile_keep, wsi_keep): NOMINAL keep-ratio hyperparameters of each stage.
 
-    Nominal analytic value: tile-stage keep * WSI-stage keep (both = keep_ratio
-    for EAF, per registry). Full = 1.0. FLOPs are not modelled here.
+    They act on different axes (tile stage: patch tokens inside every tile
+    encoder forward; WSI stage: tiles of the bag inside TITAN) and prune only
+    after their prune layer, so they must NOT be multiplied into a "compute
+    retained" figure. Compute retained is reported only from measured FLOPs.
     """
-    return overall_retention(keep_ratio, keep_ratio) if keep_ratio < 1.0 else 1.0, keep_ratio, keep_ratio
+    return keep_ratio, keep_ratio
 
 
 def load_measurements(path: Path | None) -> dict[str, dict]:
@@ -195,16 +196,27 @@ def load_measurements(path: Path | None) -> dict[str, dict]:
     if path is None or not Path(path).is_file():
         return {}
     by: dict[str, list[float]] = {}
+    fl: dict[str, list[float]] = {}
     with Path(path).open(newline="", encoding="utf-8") as fh:
         for row in csv.DictReader(fh):
+            tf, wf = _num(row.get("estimated_tile_flops")), _num(row.get("estimated_wsi_flops"))
+            if tf is not None and wf is not None:
+                fl.setdefault(canonical_config(row.get("representation", "")), []).append(tf + wf)
             try:
                 v = float(row["end_to_end_latency_seconds"])
             except (KeyError, ValueError, TypeError):
                 continue
             if math.isfinite(v) and v > 0:
                 by.setdefault(canonical_config(row.get("representation", "")), []).append(v)
-    return {c: {"runtime": median(v), "throughput": 1.0 / median(v), "n_slides": len(v)}
-            for c, v in by.items()}
+    flops = {c: median(v) for c, v in fl.items()}
+    out = {c: {"runtime": median(v), "throughput": 1.0 / median(v), "n_slides": len(v),
+               "flops": flops.get(c)} for c, v in by.items()}
+    full = out.get(FULL_CONFIG)
+    for c, m in out.items():
+        m["speedup"] = full["runtime"] / m["runtime"] if full else None
+        f_full = full.get("flops") if full else None
+        m["compute_retained"] = m["flops"] / f_full if (m["flops"] and f_full) else None
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -256,11 +268,14 @@ def build_frontier(
     rows: list[dict] = []
     for cfg, info in inspected.items():
         keep = info["keep_ratio"]
-        cr, tr, wr = compute_retained(keep)
+        tr, wr = nominal_keep_knobs(keep)
         m = measurements.get(cfg)
+        cr = m.get("compute_retained") if m else None
         base = {
             "config": info["config"], "keep_ratio": keep, "compute_retained": cr,
-            "tile_retention": tr, "wsi_retention": wr,
+            "speedup": m.get("speedup") if m else None,
+            "compute_retained_null_reason": None if cr is not None else "no measured FLOPs (estimated_tile_flops/estimated_wsi_flops) for this config or Full; not derived from keep ratios",
+            "tile_keep": tr, "wsi_keep": wr,
             "throughput": m["throughput"] if m else None,
             "runtime": m["runtime"] if m else None,
             "throughput_null_reason": None if m else "no efficiency measurement for this config",
@@ -308,9 +323,9 @@ def plot_frontier(rows: Sequence[dict], out_prefix: Path) -> list[Path]:
     import matplotlib.pyplot as plt
 
     pts = [r for r in rows if r["delta"] is not None and r["status"] == STATUS_OK]
-    xs = [("compute_retained", "Compute retained"), ("throughput", "Throughput (slides/s)"),
+    xs = [("speedup", "Measured speedup vs Full"), ("compute_retained", "Compute retained (measured FLOPs)"), ("throughput", "Throughput (slides/s)"),
           ("runtime", "Runtime (s/slide)")]
-    fig, axes = plt.subplots(1, 3, figsize=(13, 3.8), constrained_layout=True)
+    fig, axes = plt.subplots(1, 4, figsize=(17, 3.8), constrained_layout=True)
     for ax, (key, label) in zip(axes, xs):
         for fam in sorted({r["family"] for r in pts}):
             sub = [r for r in pts if r["family"] == fam and r[key] is not None]
