@@ -36,3 +36,8 @@ artifacts/
 /archives/
 .eaf-tmp/
 v
+
+# Local scratch / reference material
+/scratch/
+scripts/runs/*.log
+/s41467-*.pdf
