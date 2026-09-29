@@ -38,6 +38,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from src.wsi_pipeline import tcga_survival as ts_metrics  # noqa: E402
 from src.wsi_pipeline import tcga_survival_protocol as sp  # noqa: E402
 
 RESULTS_SUBPATH = Path("results") / "wsi_evaluation" / "tcga_survival" / "tcga_survival_v1"
@@ -130,7 +131,9 @@ def evaluate(args, *, load_embedding=default_load_embedding) -> int:
 
     audits, plans, exclusions = plan(args, cfg, root, clinical)
     print(f"benchmark={cfg.benchmark_id} full={cfg.baseline_subdir} eaf={cfg.eaf_subdir} seeds={list(cfg.seeds)} folds={cfg.n_folds} "
-          f"n_bootstrap={cfg.n_bootstrap} backend={backend.label}")
+          f"n_bootstrap={cfg.n_bootstrap} backend={backend.label} metrics_convention={ts_metrics.DEFAULT_CONVENTION}")
+    for dev in ts_metrics.DOCUMENTED_DEVIATIONS:
+        print(f"documented deviation from sksurv: {dev}")
     print(f"clinical={clinical} provenance_ok={prov_ok} metrics_validated={valid_ok}")
     print_audit(audits)
     n_by = {k: sum(1 for d, _ in plans if d.eligibility == k) for k in ("primary", "secondary_low_power")}
@@ -213,6 +216,7 @@ def _run(args, cfg, root, clinical, prov_ok, prov_info, valid_ok, valid_info, ba
         "metrics_backend": {"per_fold": backend.label, "pooled_and_bootstrap": "numpy (src/wsi_pipeline/tcga_survival.py)",
                             "sksurv_crosscheck_max_abs_diff": backend.max_abs_diff if backend.name == "sksurv" else None,
                             "sksurv_folds_checked": backend.n_checked, "sksurv_fallbacks": backend.fallbacks[:20], "n_sksurv_fallbacks": len(backend.fallbacks)},
+        "metrics_convention": ts_metrics.DEFAULT_CONVENTION, "documented_deviations": list(ts_metrics.DOCUMENTED_DEVIATIONS),
         "metrics_validation": valid_info, "tcga_used_for_training": False,
         "protocol": {"tau_quantile": cfg.tau_quantile, "g_floor": cfg.g_floor, "alpha_grid": list(cfg.alpha_grid), "inner_folds": cfg.inner_folds,
                      "ibs_n_points": cfg.ibs_n_points, "ibs_lo_quantile": cfg.ibs_lo_quantile, "min_events_excluded": cfg.min_events_excluded,
@@ -225,7 +229,8 @@ def _run(args, cfg, root, clinical, prov_ok, prov_info, valid_ok, valid_info, ba
         "status": "complete", "completed_utc": datetime.now(timezone.utc).isoformat(), "audit_ok": audit_ok,
         "patient_pairing_ok": bool(all(r["full_eaf_same_patients"] is True for r in split_rows)),
         "survival_metrics_validated": bool(valid_ok), "clinical_provenance_ok": bool(prov_ok), "n_cohort_endpoints_run": n_run,
-        "n_excluded": len(exclusions), "seeds": list(cfg.seeds), "representation": cfg.eaf_name, "metrics_backend": backend.label}, indent=2))
+        "n_excluded": len(exclusions), "seeds": list(cfg.seeds), "representation": cfg.eaf_name, "metrics_backend": backend.label,
+        "metrics_convention": ts_metrics.DEFAULT_CONVENTION, "documented_deviations": list(ts_metrics.DOCUMENTED_DEVIATIONS)}, indent=2))
     print(f"wrote {out_dir}")
 
 

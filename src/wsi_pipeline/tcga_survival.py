@@ -23,9 +23,22 @@ Protocol (frozen, documented in docs/pipeline.md):
 * Paired delta EAF - Full: patient bootstrap (one row per patient => the
   patient IS the cluster) over the pooled out-of-fold predictions.
 
-Censoring conventions (identical to scikit-survival): a pair (i, j) is
-comparable iff ``event_i == 1`` and ``time_i < time_j``; tied times are not
-comparable; tied risks count 0.5. Rows with missing / non-positive time or a
+Metric conventions (``convention`` argument, default ``"sksurv"``): the
+default follows scikit-survival 0.25 exactly in the presence of tied times
+(frequent for TCGA follow-up in days):
+
+* C1: a pair (i, j) is comparable iff ``event_i == 1`` and (``time_i < time_j``
+  or (``time_i == time_j`` and ``event_j == 0``)); two events at the same time
+  are not comparable;
+* C2: the Kaplan-Meier estimate of the censoring survival G divides by
+  ``n(t) - d(t)`` (risk set minus the events at t, which precede censorings);
+* C5: risks within 1e-8 are tied (0.5 credit).
+
+``convention="legacy"`` reproduces the pre-2026-09 behaviour (``time_i < time_j``
+only, risk set n(t), exact risk equality) and exists only for back-compat tests.
+The tau truncation (``effective_tau``: last time with G >= g_floor) and the
+tau quantile are PROTOCOL choices, not sksurv behaviour (a documented
+deviation). Rows with missing / non-positive time or a
 non-binary event are DROPPED and counted (``clean_survival_table``), never
 imputed.
 """
@@ -52,6 +65,21 @@ TAU_QUANTILE_DEFAULT = 0.75        # tau = 75th percentile of observed follow-up
 ALPHA_GRID_DEFAULT = (1e-2, 1e-1, 1.0, 10.0, 100.0)
 ALPHA_FALLBACK = 1.0               # used only if inner CV has no valid fold
 ENDPOINTS = ("OS", "PFI")
+CONVENTIONS = ("sksurv", "legacy")
+DEFAULT_CONVENTION = "sksurv"
+TIED_RISK_TOL = 1e-8               # sksurv `tied_tol`; used only with convention="sksurv"
+# Documented, deterministic deviations from scikit-survival behaviour (protocol, not implementation):
+DOCUMENTED_DEVIATIONS = (
+    "tau = tau_quantile of TRAIN follow-up, then truncated to the last train time with censoring survival G_train >= g_floor (0.05); "
+    "sksurv takes tau as given",
+    "IBS time grid and its truncation are derived from the TRAIN fold only",
+)
+
+
+def _check_convention(convention: str) -> str:
+    if convention not in CONVENTIONS:
+        raise ValueError(f"convention must be one of {CONVENTIONS}, got {convention!r}")
+    return convention
 
 SKIP_CLINICAL_MISSING = "clinical_data_missing"
 SKIP_ENDPOINT_COLUMNS_MISSING = "endpoint_columns_missing"
@@ -211,37 +239,56 @@ def _validate(time, event, risk=None):
     return time, event, risk
 
 
-def _comparable(time: np.ndarray, event: np.ndarray) -> np.ndarray:
-    """B[i, j] = 1 iff event_i and time_i < time_j."""
-    return (event[:, None] & (time[:, None] < time[None, :]))
+def _later(time: np.ndarray, event: np.ndarray, convention: str = DEFAULT_CONVENTION) -> np.ndarray:
+    """L[i, j] = 1 iff j counts as 'later than i' for an event anchor i.
+    sksurv: time_i < time_j, or time_i == time_j with j censored (C1). legacy: time_i < time_j."""
+    lt = time[:, None] < time[None, :]
+    if _check_convention(convention) == "legacy":
+        return lt
+    return lt | ((time[:, None] == time[None, :]) & ~np.asarray(event).astype(bool)[None, :])
 
 
-def _concordance_matrix(risk: np.ndarray) -> np.ndarray:
-    """C[i, j] = 1 if risk_i > risk_j, 0.5 if tied, else 0 (higher risk = earlier event)."""
-    return (risk[:, None] > risk[None, :]).astype(float) + 0.5 * (risk[:, None] == risk[None, :])
+def _comparable(time: np.ndarray, event: np.ndarray, convention: str = DEFAULT_CONVENTION) -> np.ndarray:
+    """B[i, j] = 1 iff event_i and j is later than i (see ``_later``)."""
+    event = np.asarray(event).astype(bool)
+    return event[:, None] & _later(time, event, convention)
 
 
-def harrell_cindex(time, event, risk) -> tuple[float, float]:
+def _concordance_matrix(risk: np.ndarray, convention: str = DEFAULT_CONVENTION) -> np.ndarray:
+    """C[i, j] = 1 if risk_i > risk_j, 0.5 if tied, else 0 (higher risk = earlier event).
+    sksurv: tied iff |risk_i - risk_j| <= 1e-8 (C5); legacy: exact equality."""
+    if _check_convention(convention) == "legacy":
+        return (risk[:, None] > risk[None, :]).astype(float) + 0.5 * (risk[:, None] == risk[None, :])
+    d = risk[:, None] - risk[None, :]
+    tied = np.abs(d) <= TIED_RISK_TOL
+    return ((d > 0) & ~tied).astype(float) + 0.5 * tied
+
+
+def harrell_cindex(time, event, risk, convention: str = DEFAULT_CONVENTION) -> tuple[float, float]:
     """(C, number_of_comparable_pairs). C is NaN when there are no comparable pairs."""
     time, event, risk = _validate(time, event, risk)
-    W = _comparable(time, event).astype(float)
+    W = _comparable(time, event, convention).astype(float)
     denom = W.sum()
     if denom == 0:
         return float("nan"), 0.0
-    return float((W * _concordance_matrix(risk)).sum() / denom), float(denom)
+    return float((W * _concordance_matrix(risk, convention)).sum() / denom), float(denom)
 
 
-def km_censoring_distribution(time, event) -> tuple[np.ndarray, np.ndarray]:
+def km_censoring_distribution(time, event, convention: str = DEFAULT_CONVENTION) -> tuple[np.ndarray, np.ndarray]:
     """Kaplan-Meier estimate of the CENSORING survival G(t) = P(C > t):
     the roles of event/censoring are swapped, events at t precede censoring at t.
+    sksurv (C2): risk set n(t) - d(t) (events at t removed); legacy: n(t).
     Returns (unique_times, G at those times); G is right-continuous, 1 before the first time."""
     time, event, _ = _validate(time, event)
+    sk = _check_convention(convention) == "sksurv"
     censored = ~event
     uniq = np.unique(time)
     G = np.empty(len(uniq))
     g = 1.0
     for k, t in enumerate(uniq):
         at_risk = np.count_nonzero(time >= t)
+        if sk:
+            at_risk -= np.count_nonzero((time == t) & event)
         c = np.count_nonzero((time == t) & censored)
         if at_risk > 0:
             g *= 1.0 - c / at_risk
@@ -272,36 +319,39 @@ def effective_tau(train_km: tuple[np.ndarray, np.ndarray], tau: float, g_floor: 
 
 
 def _uno_weights(time, event, km, tau, g_floor=G_FLOOR):
+    # anchor weights (convention independent given km)
     G = eval_censoring_G(km, time)
     w_i = np.where(event & (time < tau) & (G >= g_floor), 1.0 / np.maximum(G, 1e-12) ** 2, 0.0)
     return w_i
 
 
-def uno_cindex(train_time, train_event, time, event, risk, tau: float, g_floor: float = G_FLOOR) -> tuple[float, float, float]:
+def uno_cindex(train_time, train_event, time, event, risk, tau: float, g_floor: float = G_FLOOR,
+               convention: str = DEFAULT_CONVENTION) -> tuple[float, float, float]:
     """Uno's IPCW C-index on (time, event, risk), with the censoring
     distribution estimated on the TRAINING data and truncation at
     ``min(tau, last train time with G >= g_floor)``.
     Returns (C, weighted_denominator, tau_effective); C is NaN if no usable pair."""
     time, event, risk = _validate(time, event, risk)
     train_time, train_event, _ = _validate(train_time, train_event)
-    km = km_censoring_distribution(train_time, train_event)
+    km = km_censoring_distribution(train_time, train_event, convention)
     tau_eff = effective_tau(km, tau, g_floor)
     w_i = _uno_weights(time, event, km, tau_eff, g_floor)
-    W = w_i[:, None] * (time[:, None] < time[None, :])
+    W = w_i[:, None] * _later(time, event, convention)
     denom = W.sum()
     if denom == 0:
         return float("nan"), 0.0, tau_eff
-    return float((W * _concordance_matrix(risk)).sum() / denom), float(denom), tau_eff
+    return float((W * _concordance_matrix(risk, convention)).sum() / denom), float(denom), tau_eff
 
 
 # --------------------------------------------------------------------------
 # Brier score / IBS
 # --------------------------------------------------------------------------
-def brier_scores(train_time, train_event, time, event, surv: np.ndarray, eval_times: np.ndarray, g_floor: float = G_FLOOR) -> np.ndarray:
+def brier_scores(train_time, train_event, time, event, surv: np.ndarray, eval_times: np.ndarray, g_floor: float = G_FLOOR,
+                 convention: str = DEFAULT_CONVENTION) -> np.ndarray:
     """IPCW (Graf) Brier score at each of ``eval_times``.
     surv[i, k] = predicted P(T_i > eval_times[k]). Censoring distribution from TRAIN."""
     time, event, _ = _validate(time, event)
-    km = km_censoring_distribution(*_validate(train_time, train_event)[:2])
+    km = km_censoring_distribution(*_validate(train_time, train_event)[:2], convention=convention)
     eval_times = np.asarray(eval_times, dtype=float)
     out = np.empty(len(eval_times))
     G_i = np.maximum(eval_censoring_G(km, time), 1e-12)
@@ -474,7 +524,7 @@ def _bootstrap_quadratic(A: np.ndarray, W: np.ndarray, M: np.ndarray) -> np.ndar
 
 def paired_delta_cindex_numpy(
     predictions: list[PairedSurvivalPrediction], *, kind: str = "harrell", n_bootstrap: int = 1000, seed: int = 42,
-    tau: float | None = None, censoring_km: tuple[np.ndarray, np.ndarray] | None = None,
+    tau: float | None = None, censoring_km: tuple[np.ndarray, np.ndarray] | None = None, convention: str = DEFAULT_CONVENTION,
 ) -> tuple[DeltaMetricResult, dict]:
     """delta = C(B) - C(A) (B = EAF, A = Full) with a patient bootstrap. One
     ``PairedSurvivalPrediction`` per patient, hence resampling patients IS the
@@ -492,18 +542,18 @@ def paired_delta_cindex_numpy(
     rb = np.array([p.risk_score_b for p in predictions], dtype=float)
     n = len(time)
     if kind == "harrell":
-        W = _comparable(time, event).astype(float)
+        W = _comparable(time, event, convention).astype(float)
         metric = "harrell_cindex"
     else:
         if tau is None:
             raise ValueError("uno requires tau")
-        km = censoring_km or km_censoring_distribution(time, event)
+        km = censoring_km or km_censoring_distribution(time, event, convention)
         tau_eff = effective_tau(km, tau)
-        W = _uno_weights(time, event, km, tau_eff)[:, None] * (time[:, None] < time[None, :])
+        W = _uno_weights(time, event, km, tau_eff)[:, None] * _later(time, event, convention)
         metric = "uno_cindex"
     if W.sum() == 0:
         raise ValueError("no comparable pairs")
-    Aa, Ab = W * _concordance_matrix(ra), W * _concordance_matrix(rb)
+    Aa, Ab = W * _concordance_matrix(ra, convention), W * _concordance_matrix(rb, convention)
     value_a, value_b = float(Aa.sum() / W.sum()), float(Ab.sum() / W.sum())
     rng = np.random.default_rng(seed)
     deltas = []
@@ -676,8 +726,8 @@ def evaluate_endpoint(
     return out
 
 
-def _pooled_uno(time, event, risk, km, tau_eff) -> float:
+def _pooled_uno(time, event, risk, km, tau_eff, convention: str = DEFAULT_CONVENTION) -> float:
     w_i = _uno_weights(time, event.astype(bool), km, tau_eff)
-    W = w_i[:, None] * (time[:, None] < time[None, :])
+    W = w_i[:, None] * _later(time, event, convention)
     den = W.sum()
-    return float((W * _concordance_matrix(risk)).sum() / den) if den > 0 else float("nan")
+    return float((W * _concordance_matrix(risk, convention)).sum() / den) if den > 0 else float("nan")

@@ -578,7 +578,7 @@ class SeedOOF:
 
 
 def _conc(r: np.ndarray) -> np.ndarray:
-    return (r[:, None] > r[None, :]).astype(float) + 0.5 * (r[:, None] == r[None, :])
+    return ts._concordance_matrix(r)         # sksurv convention (C5): |diff| <= 1e-8 tied
 
 
 def _quad(M: np.ndarray, A: np.ndarray) -> np.ndarray:
@@ -608,11 +608,11 @@ def pooled_paired_bootstrap(time, event, oofs: Sequence[SeedOOF], multiplicities
     point = {m: {r: np.full(S, np.nan) for r in reps} for m in METRICS}
     boot = {m: {r: np.full((S, B1 - 1), np.nan) for r in reps} for m in METRICS}
     reasons = {m: np.full((S, B1 - 1), "", dtype=object) for m in METRICS}
-    lt = time[:, None] < time[None, :]
+    later = ts._later(time, event)          # sksurv convention (C1): tied event/censored pairs are comparable
     for s, oof in enumerate(oofs):
         cov = oof.covered.astype(float)
-        Wh = (event[:, None] & lt).astype(float) * cov[:, None] * cov[None, :]
-        Wu = oof.uno_w[:, None] * lt * cov[None, :]
+        Wh = (event[:, None] & later).astype(float) * cov[:, None] * cov[None, :]
+        Wu = oof.uno_w[:, None] * later * cov[None, :]
         ev_cov = (event & oof.covered).astype(float)
         ibs_cov = oof.ibs_covered.astype(float)
         vals: dict[tuple[str, str], np.ndarray] = {}

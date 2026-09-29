@@ -58,7 +58,7 @@ def test_harrell_matches_bruteforce():
     t = rng.integers(1, 30, 80).astype(float)  # many ties in time
     e = rng.integers(0, 2, 80)
     r = rng.integers(0, 10, 80).astype(float)  # many ties in risk
-    assert ts.harrell_cindex(t, e, r)[0] == pytest.approx(_brute_harrell(t, e, r))
+    assert ts.harrell_cindex(t, e, r, convention="legacy")[0] == pytest.approx(_brute_harrell(t, e, r))
 
 
 # ---------------------------------------------------------------- KM / Uno
@@ -924,3 +924,123 @@ def test_cli_run_dir_never_overwritten(tmp_path, monkeypatch):
     with pytest.raises(FileExistsError):
         mod.main(args)
     assert (existing / "RUN_COMPLETE.json").is_file()
+
+
+# ==========================================================================
+# Metric convention: sksurv (default) vs legacy
+# ==========================================================================
+def test_default_convention_is_sksurv_and_invalid_rejected():
+    assert ts.DEFAULT_CONVENTION == "sksurv" and ts.CONVENTIONS == ("sksurv", "legacy")
+    assert ts.DOCUMENTED_DEVIATIONS and "tau" in ts.DOCUMENTED_DEVIATIONS[0]
+    with pytest.raises(ValueError):
+        ts.harrell_cindex([1, 2], [1, 0], [1.0, 0.0], convention="nope")
+
+
+def test_c1_tied_event_censored_pair_reproducer():
+    t, e, r = [1, 1, 2], [1, 0, 1], [2, 1, 0]
+    # sksurv: (0,1) tied-time event/censored pair is comparable; (0,2), (1,-) ... comparable pairs: (0,1), (0,2)
+    c, n = ts.harrell_cindex(t, e, r)
+    assert n == 2.0 and c == 1.0 and (c, n) == ts.harrell_cindex(t, e, r, convention="sksurv")
+    # legacy: only (0,2) and (2,-)... tied pair dropped
+    c_l, n_l = ts.harrell_cindex(t, e, r, convention="legacy")
+    assert n_l == 1.0 and c_l == 1.0
+    # make the tied pair discordant to see the difference in the value
+    c2, n2 = ts.harrell_cindex(t, e, [1, 2, 0])
+    c2l, n2l = ts.harrell_cindex(t, e, [1, 2, 0], convention="legacy")
+    assert (n2, n2l) == (2.0, 1.0) and c2 == pytest.approx(0.5) and c2l == 1.0
+
+
+def test_c2_censoring_km_risk_set_reproducer():
+    t, e = [1, 1, 2, 3], [1, 0, 0, 1]
+    times, G = ts.km_censoring_distribution(t, e)                       # sksurv: risk set n(t) - d(t)
+    assert list(times) == [1, 2, 3] and G == pytest.approx([2 / 3, 1 / 3, 1 / 3])
+    assert G == pytest.approx(ts.km_censoring_distribution(t, e, "sksurv")[1])
+    _, G_l = ts.km_censoring_distribution(t, e, convention="legacy")    # legacy: n(t)
+    assert G_l == pytest.approx([0.75, 0.375, 0.375])
+
+
+def test_c5_risk_tolerance_only_in_sksurv_convention():
+    t, e = [1.0, 2.0], [1, 1]
+    r = [1.0 + 5e-9, 1.0]
+    assert ts.harrell_cindex(t, e, r)[0] == 0.5                          # within 1e-8: tied
+    assert ts.harrell_cindex(t, e, r, convention="legacy")[0] == 1.0     # exact equality only
+    assert ts.harrell_cindex(t, e, [1.0 + 1e-6, 1.0])[0] == 1.0
+
+
+def test_legacy_uno_and_brier_reproduce_old_km_and_pairs():
+    t, e, r = np.array([1.0, 1.0, 2.0, 3.0]), np.array([1, 0, 0, 1]), np.array([4.0, 1.0, 2.0, 3.0])
+    c_sk, d_sk, _ = ts.uno_cindex(t, e, t, e, r, tau=10.0, g_floor=0.0)
+    c_lg, d_lg, _ = ts.uno_cindex(t, e, t, e, r, tau=10.0, g_floor=0.0, convention="legacy")
+    G_sk, G_lg = [1.0, 2 / 3, 1 / 3], [1.0, 0.75, 0.375]
+    # anchor 0 (t=1, G(1)=2/3 vs .75): later = {1 (tied, censored), 2, 3} vs {2, 3}; anchor 3 (t=3) has no later subject
+    assert d_sk == pytest.approx(3 / (2 / 3) ** 2) and d_lg == pytest.approx(2 / 0.75 ** 2)
+    assert c_sk == 1.0 and c_lg == 1.0
+    S = np.full((4, 1), 0.5)
+    b_sk = ts.brier_scores(t, e, t, e, S, np.array([1.5]))
+    b_lg = ts.brier_scores(t, e, t, e, S, np.array([1.5]), convention="legacy")
+    assert b_sk[0] != pytest.approx(b_lg[0])
+
+
+def test_paper_path_functions_use_sksurv_convention_by_default():
+    """protocol bootstrap engine == sksurv-convention brute force on data with heavy ties."""
+    rng = np.random.default_rng(3)
+    n = 60
+    t = rng.integers(1, 8, n).astype(float)
+    e = rng.integers(0, 2, n)
+    rank = sp.within_fold_rank(rng.integers(0, 5, n).astype(float))
+    km = ts.km_censoring_distribution(t, e.astype(bool))
+    w = ts._uno_weights(t, e.astype(bool), km, ts.effective_tau(km, float(np.quantile(t, 0.75)), 0.0), 0.0)
+    oof = sp.SeedOOF(0, np.ones(n, bool), {"full": rank, "eaf": rank}, w, np.ones(n, bool), {"full": np.zeros(n), "eaf": np.zeros(n)})
+    pb = sp.pooled_paired_bootstrap(t, e, [oof], np.ones((1, n)))
+    assert pb.point["harrell_c"]["full"][0] == pytest.approx(ts.harrell_cindex(t, e, rank)[0], abs=1e-12)
+    assert pb.point["harrell_c"]["full"][0] != pytest.approx(ts.harrell_cindex(t, e, rank, convention="legacy")[0], abs=1e-6)
+    num = den = 0.0
+    for i in np.flatnonzero(e):
+        later = (t > t[i]) | ((t == t[i]) & (e == 0))
+        num += w[i] * ((rank[later] < rank[i]).sum() + 0.5 * (rank[later] == rank[i]).sum())
+        den += w[i] * later.sum()
+    assert pb.point["uno_c"]["full"][0] == pytest.approx(num / den, abs=1e-12)
+
+
+def _fixture_cases():
+    path = Path(__file__).resolve().parents[1] / "fixtures" / "survival_reference" / "concordance_brier.json"
+    if not path.exists():
+        pytest.skip("reference fixtures missing")
+    return json.loads(path.read_text())["cases"]
+
+
+def test_default_convention_matches_stored_sksurv_exactly_including_tied_cases():
+    for c in _fixture_cases():
+        d = {k: np.asarray(v) for k, v in c["inputs"].items()}
+        sk = c["sksurv"]
+        assert ts.harrell_cindex(d["time"], d["event"], d["risk"])[0] == pytest.approx(sk["harrell"]["cindex"], abs=1e-9), c["name"]
+        for tname, ref in sk["uno"].items():
+            if "error" in ref:
+                continue
+            tau = float("inf") if ref["tau_requested"] is None else ref["tau_requested"]
+            got, _, tau_eff = ts.uno_cindex(d["train_time"], d["train_event"], d["time"], d["event"], d["risk"], tau, g_floor=0.0)
+            assert got == pytest.approx(ref["cindex"], abs=1e-9), (c["name"], tname)
+        tmax = d["train_time"].max()
+        tq = np.minimum(d["time"], tmax)
+        np.testing.assert_allclose(ts.eval_censoring_G(ts.km_censoring_distribution(d["train_time"], d["train_event"]), tq),
+                                   sk["G_at_test_time_clipped"], atol=1e-9, rtol=0)
+        if "brier" in sk:
+            b = sk["brier"]
+            idx = np.asarray(b["test_index"], dtype=int)
+            grid, S = np.asarray(b["grid"]), np.asarray(b["surv"])
+            bs = ts.brier_scores(d["train_time"], d["train_event"], d["time"][idx], d["event"][idx], S, grid, g_floor=0.0)
+            np.testing.assert_allclose(bs, b["brier"], atol=1e-9, rtol=0)
+            assert ts.integrated_brier_score(bs, grid) == pytest.approx(b["ibs"], abs=1e-9), c["name"]
+
+
+def test_run_provenance_and_marker_report_convention_and_deviations(tmp_path):
+    _make_store(tmp_path, n=90)
+    mod = _load_script()
+    out_root = tmp_path / "out"
+    assert mod.main(["--data-root", str(tmp_path), "--out-root", str(out_root), "--seeds", "42", "--n-bootstrap", "10", "--cohorts", "BRCA",
+                     "--endpoints", "PFI"]) == 0
+    run = next(out_root.iterdir())
+    for name in ("run_provenance.json", "RUN_COMPLETE.json"):
+        d = json.loads((run / name).read_text())
+        assert d["metrics_convention"] == "sksurv" and d["documented_deviations"] == list(ts.DOCUMENTED_DEVIATIONS)
+        assert any("tau" in x for x in d["documented_deviations"])
