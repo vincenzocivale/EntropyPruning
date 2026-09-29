@@ -36,6 +36,7 @@ macro_summary.csv definition (descriptive, no p-values):
 from __future__ import annotations
 
 import csv
+import dataclasses
 import hashlib
 import importlib.util
 import json
@@ -63,7 +64,8 @@ RESULT_SUBPATH = Path("results") / "wsi_evaluation" / "tcga_cptac_external"
 METRICS = ("auroc", "auprc", "balanced_accuracy", "macro_f1")
 METRIC_TIER = {"auroc": "primary", "auprc": "primary", "balanced_accuracy": "secondary", "macro_f1": "secondary"}
 FINAL_FOLD_LABELS = ("ensemble", "single")   # rows that are scored; other folds are diagnostic
-VALID_EQUIVALENCE = ("pending_audit", "verified_equivalent", "uncertain", "not_equivalent")
+VALID_EQUIVALENCE = ("pending_audit", "verified_equivalent", "partially_equivalent", "uncertain", "not_equivalent")
+VALID_LABEL_SOURCES = ("standard", "cptac_harmonized")
 VALID_STATUS = ("candidate", "included", "excluded")
 
 # Duplicate of evaluate_wsi_downstream.STRICT_LINEAR_PROBE_LOGREG_KWARGS (scripts/ is not
@@ -74,12 +76,12 @@ PREDICTION_FIELDS = ("task_id", "classifier", "seed", "fold_or_ensemble", "repre
 TASK_RESULT_FIELDS = (
     "task_id", "train_cohorts", "test_cohort", "classifier", "representation", "metric", "metric_tier", "mean_over_seeds",
     "sd_across_seeds", "n_seeds", "n_train_patients", "n_test_patients", "n_test_slides", "train_prevalence", "test_prevalence",
-    "label_equivalence", "equivalence_caveat")
+    "label_equivalence", "equivalence_caveat", "tcga_label_source")
 PAIRED_DELTA_FIELDS = (
     "task_id", "train_cohorts", "test_cohort", "classifier", "representation_a", "representation_b", "metric", "metric_tier",
     "mean_a", "mean_b", "delta_mean", "sd_delta_across_seeds", "ci_low", "ci_high", "n_seeds", "n_test_patients",
-    "n_test_slides", "n_bootstrap", "label_equivalence", "equivalence_caveat")
-EXCLUSION_FIELDS = ("task_id", "reason", "label_equivalence", "equivalence_caveat")
+    "n_test_slides", "n_bootstrap", "label_equivalence", "equivalence_caveat", "tcga_label_source")
+EXCLUSION_FIELDS = ("task_id", "reason", "label_equivalence", "equivalence_caveat", "tcga_label_source")
 AUDIT_FIELDS = ("task_id", "classifier", "seed", "fold", "check", "passed", "detail")
 COVERAGE_FIELDS = (
     "task_id", "side", "cohorts", "representation_a", "representation_b", "n_labeled", "n_with_a", "n_with_b", "n_paired",
@@ -149,6 +151,8 @@ class ExternalTask:
     status: str
     exclude_reason: str
     equivalence_caveat: str = ""
+    tcga_label_source: str = "standard"
+    equivalence_notes: str = ""
 
     @property
     def train_cohorts_str(self) -> str:
@@ -173,6 +177,7 @@ class ExternalConfig:
     n_bootstrap: int
     bootstrap_seed: int
     labels_subdir: str
+    harmonized_labels_subdir: str
     train_cache_key: str
     test_cache_key: str
     cptac_manifest_subdir: str
@@ -201,7 +206,8 @@ def load_config(path: Path | None = None) -> ExternalConfig:
             tcga_positive_label=int(t["tcga_positive_label"]), cptac_positive_label=int(t["cptac_positive_label"]),
             pooling_rationale=t.get("pooling_rationale", ""), label_equivalence=t["label_equivalence"],
             status=t["status"], exclude_reason=t.get("exclude_reason", ""),
-            equivalence_caveat=t.get("equivalence_caveat", ""))
+            equivalence_caveat=t.get("equivalence_caveat", ""), tcga_label_source=t.get("tcga_label_source", "standard"),
+            equivalence_notes=t.get("equivalence_notes", ""))
         _validate_task(task)
         tasks.append(task)
     ids = [t.task_id for t in tasks]
@@ -214,11 +220,30 @@ def load_config(path: Path | None = None) -> ExternalConfig:
     return ExternalConfig(
         benchmark_id=b["benchmark_id"], primary_classifier=b["primary_classifier"], classifiers=tuple(b["classifiers"]),
         n_folds=int(b["n_folds"]), seeds=tuple(int(s) for s in b["seeds"]), n_bootstrap=int(b["n_bootstrap"]),
-        bootstrap_seed=int(b["bootstrap_seed"]), labels_subdir=b["labels_subdir"], train_cache_key=b["train_cache_key"],
+        bootstrap_seed=int(b["bootstrap_seed"]), labels_subdir=b["labels_subdir"],
+        harmonized_labels_subdir=b.get("harmonized_labels_subdir", "datasets/downstream/wsi_level/tcga_v1_cptac_harmonized"), train_cache_key=b["train_cache_key"],
         test_cache_key=b["test_cache_key"], cptac_manifest_subdir=b["cptac_manifest_subdir"],
         min_minority_train=int(inc["min_minority_patients_train"]), min_minority_test=int(inc["min_minority_patients_test"]),
         min_cache_coverage=float(inc["min_cache_coverage"]), representations=reps, tasks=tuple(tasks),
         config_sha256=hashlib.sha256(raw).hexdigest(), path=str(p))
+
+
+def apply_label_source(cfg: ExternalConfig, source: str | None) -> ExternalConfig:
+    """Override the frozen per-task `tcga_label_source` for ALL tasks (CLI `--tcga-label-source`); None keeps the config."""
+    if source is None:
+        return cfg
+    if source not in VALID_LABEL_SOURCES:
+        raise ExternalBenchmarkError(f"tcga_label_source must be one of {VALID_LABEL_SOURCES}, got {source!r}")
+    return dataclasses.replace(cfg, tasks=tuple(dataclasses.replace(t, tcga_label_source=source) for t in cfg.tasks))
+
+
+def harmonized_provenance_path(harmonized_root: Path) -> Path:
+    return Path(harmonized_root) / "harmonization_provenance.json"
+
+
+def harmonized_provenance_sha(harmonized_root: Path) -> str | None:
+    p = harmonized_provenance_path(harmonized_root)
+    return hashlib.sha256(p.read_bytes()).hexdigest() if p.is_file() else None
 
 
 def _validate_task(t: ExternalTask) -> None:
@@ -235,8 +260,10 @@ def _validate_task(t: ExternalTask) -> None:
         raise ExternalBenchmarkError(f"{t.task_id}: label_equivalence must be one of {VALID_EQUIVALENCE}")
     if t.status not in VALID_STATUS:
         raise ExternalBenchmarkError(f"{t.task_id}: status must be one of {VALID_STATUS}")
-    if t.label_equivalence == "uncertain" and not t.equivalence_caveat.strip():
-        raise ExternalBenchmarkError(f"{t.task_id}: label_equivalence=uncertain requires a non-empty equivalence_caveat")
+    if t.tcga_label_source not in VALID_LABEL_SOURCES:
+        raise ExternalBenchmarkError(f"{t.task_id}: tcga_label_source must be one of {VALID_LABEL_SOURCES}")
+    if t.label_equivalence in ("uncertain", "partially_equivalent") and not t.equivalence_caveat.strip():
+        raise ExternalBenchmarkError(f"{t.task_id}: label_equivalence={t.label_equivalence} requires a non-empty equivalence_caveat")
     if t.status == "excluded" and not t.exclude_reason.strip():
         raise ExternalBenchmarkError(f"{t.task_id}: status=excluded requires a non-empty exclude_reason")
 
@@ -334,14 +361,21 @@ class TaskPlan:
 
 
 def _read_side(task: ExternalTask, cfg: ExternalConfig, labels_root: Path, manifest_dir: Path, *, is_train: bool,
-               has_a: Callable[[str, str], bool], has_b: Callable[[str, str], bool]) -> Side:
+               has_a: Callable[[str, str], bool], has_b: Callable[[str, str], bool],
+               harmonized_root: Path | None = None) -> Side:
     cohorts = task.train_cohorts if is_train else (task.test_cohort,)
     col = task.tcga_label_column if is_train else task.cptac_label_column
     pos = task.tcga_positive_label if is_train else task.cptac_positive_label
     side = Side(cohorts=cohorts)
     rows: list[tuple[str, str, int, str]] = []
     for cohort in cohorts:
-        path = labels_root / cohort / "labels" / f"{col}.csv"
+        root = labels_root
+        if is_train and task.tcga_label_source == "cptac_harmonized":
+            if harmonized_root is None:
+                side.problems.append("harmonized_labels_root_not_provided")
+                continue
+            root = harmonized_root
+        path = root / cohort / "labels" / f"{col}.csv"
         if not path.is_file():
             side.problems.append(f"labels_missing: {path}")
             continue
@@ -385,10 +419,12 @@ def _read_side(task: ExternalTask, cfg: ExternalConfig, labels_root: Path, manif
 
 def plan_task(task: ExternalTask, cfg: ExternalConfig, *, labels_root: Path, manifest_dir: Path,
               has_a: Callable[[str, str], bool], has_b: Callable[[str, str], bool],
-              allow_unverified_labels: bool = False) -> TaskPlan:
+              allow_unverified_labels: bool = False, harmonized_root: Path | None = None) -> TaskPlan:
     """Decide eligibility from config + label/cache counts ONLY (never from any score)."""
-    train = _read_side(task, cfg, labels_root, manifest_dir, is_train=True, has_a=has_a, has_b=has_b)
-    test = _read_side(task, cfg, labels_root, manifest_dir, is_train=False, has_a=has_a, has_b=has_b)
+    train = _read_side(task, cfg, labels_root, manifest_dir, is_train=True, has_a=has_a, has_b=has_b,
+                       harmonized_root=harmonized_root)
+    test = _read_side(task, cfg, labels_root, manifest_dir, is_train=False, has_a=has_a, has_b=has_b,
+                      harmonized_root=harmonized_root)
     reasons: list[str] = []
     if task.status == "excluded":
         reasons.append(f"config_excluded: {task.exclude_reason}")
@@ -728,7 +764,8 @@ def result_rows(pred_rows: Sequence[Mapping[str, Any]], plans: Sequence[TaskPlan
                         "sd_across_seeds": float(v.std(ddof=1)) if len(v) > 1 else float("nan"), "n_seeds": len(seeds),
                         "n_train_patients": n_train_pat, "n_test_patients": n_pat, "n_test_slides": n_sl,
                         "train_prevalence": float(plan.train.y.mean()), "test_prevalence": float(y.mean()),
-                        "label_equivalence": t.label_equivalence, "equivalence_caveat": t.equivalence_caveat})
+                        "label_equivalence": t.label_equivalence, "equivalence_caveat": t.equivalence_caveat,
+                        "tcga_label_source": t.tcga_label_source})
             res = paired_delta_repeated_cv_patient_clustered(y, pats, sa, sb, n_bootstrap=n_bootstrap, seed=bootstrap_seed,
                                                              return_replicates=replicates is not None)
             for m in METRICS:
@@ -741,7 +778,8 @@ def result_rows(pred_rows: Sequence[Mapping[str, Any]], plans: Sequence[TaskPlan
                     "mean_a": r.mean_a, "mean_b": r.mean_b, "delta_mean": r.delta_mean,
                     "sd_delta_across_seeds": r.sd_delta_across_seeds, "ci_low": r.ci_low, "ci_high": r.ci_high,
                     "n_seeds": r.n_seeds, "n_test_patients": n_pat, "n_test_slides": n_sl, "n_bootstrap": r.n_valid,
-                    "label_equivalence": t.label_equivalence, "equivalence_caveat": t.equivalence_caveat})
+                    "label_equivalence": t.label_equivalence, "equivalence_caveat": t.equivalence_caveat,
+                        "tcga_label_source": t.tcga_label_source})
     return task_rows, delta_rows
 
 
@@ -937,12 +975,13 @@ def execute_run(cfg: ExternalConfig, plans: Sequence[TaskPlan], exclusions: list
                 coverage: list[dict[str, Any]], *, out_dir: Path, rep_a: str, rep_b: str, classifiers: Sequence[str],
                 seeds: Sequence[int], n_bootstrap: int, res_a, res_b, load_embedding, head_fit: HeadFit | None,
                 command: str = "", allow_unverified_labels: bool = False,
-                label_equivalence_ok: bool | None = None) -> dict[str, Any]:
+                label_equivalence_ok: bool | None = None, harmonized_root: Path | None = None) -> dict[str, Any]:
     """Write everything into `out_dir`; RUN_COMPLETE.json LAST and only on success, RUN_ABORTED.json
     on ANY BaseException (then re-raised)."""
     try:
         return _execute(cfg, plans, exclusions, coverage, out_dir, rep_a, rep_b, classifiers, seeds, n_bootstrap, res_a, res_b,
-                        load_embedding, head_fit, command, allow_unverified_labels, label_equivalence_ok)
+                        load_embedding, head_fit, command, allow_unverified_labels, label_equivalence_ok,
+                        harmonized_root)
     except BaseException as exc:  # incl. SystemExit / KeyboardInterrupt
         write_abort(out_dir, exc)
         raise
@@ -962,7 +1001,7 @@ def _embed_matrix(keys, res, load_embedding, what: str) -> np.ndarray:
 
 
 def _execute(cfg, plans, exclusions, coverage, out_dir, rep_a, rep_b, classifiers, seeds, n_bootstrap, res_a, res_b,
-             load_embedding, head_fit, command, allow_unverified_labels, label_equivalence_ok=None):
+             load_embedding, head_fit, command, allow_unverified_labels, label_equivalence_ok=None, harmonized_root=None):
     import time
 
     t0 = time.time()
@@ -1026,6 +1065,11 @@ def _execute(cfg, plans, exclusions, coverage, out_dir, rep_a, rep_b, classifier
         "mlp_head": {"source": "scripts/evaluation/evaluate_wsi_downstream.py::train_mlp_head", "head_seed": "seed + fold",
                      "scaler": "StandardScaler fit on TCGA fold-train only", "early_stopping": "best val loss on held-out TCGA fold"},
         "logreg_kwargs": LOGREG_KWARGS, "label_equivalence": {p.task.task_id: [p.task.label_equivalence, p.task.equivalence_caveat] for p in plans}, "allow_unverified_labels": allow_unverified_labels,
+        "tcga_label_source": {p.task.task_id: p.task.tcga_label_source for p in plans},
+        "equivalence_notes": {p.task.task_id: p.task.equivalence_notes for p in plans},
+        "harmonized_labels_root": str(harmonized_root) if harmonized_root is not None else None,
+        "harmonized_provenance_sha256": (harmonized_provenance_sha(harmonized_root) if harmonized_root is not None
+                                         and any(p.task.tcga_label_source == "cptac_harmonized" for p in plans) else None),
         "cptac_used_for_training_or_selection": False, "n_tasks_run": len(plans), "n_tasks_excluded": len(exclusions),
         "timing_s": {"train_and_predict": round(t1 - t0, 1), "bootstrap": round(boot_s, 1), "joint_bootstrap": round(joint_s, 1)},
         "utc": datetime.now(timezone.utc).isoformat()}
@@ -1148,8 +1192,11 @@ def recompute_summary(src_dir: Path, out_dir: Path, cfg: ExternalConfig, *, reas
             plans.append(p)
         task_rows, delta_rows = result_rows(pred_rows, plans, rep_a, rep_b, classifiers=classifiers, n_bootstrap=n_boot,
                                             bootstrap_seed=bseed)
+        src_label = {r["task_id"]: (r.get("tcga_label_source") or "standard") for r in task_src}
+        for r in task_rows:                     # label source is a property of the SOURCE run, not of today's config
+            r["tcga_label_source"] = src_label[r["task_id"]]
         num_task = [f for f in TASK_RESULT_FIELDS if f not in ("task_id", "train_cohorts", "test_cohort", "classifier", "representation",
-                                                                "metric", "metric_tier", "label_equivalence", "equivalence_caveat")]
+                                                                "metric", "metric_tier", "label_equivalence", "equivalence_caveat", "tcga_label_source")]
         prob = compare_rows(task_rows, task_src, num_task, ("task_id", "classifier", "representation", "metric"))
         prob_d = compare_rows(delta_rows, delta_src, ("mean_a", "mean_b", "delta_mean", "sd_delta_across_seeds", "ci_low", "ci_high",
                                                       "n_seeds", "n_test_patients", "n_test_slides", "n_bootstrap"),
@@ -1162,6 +1209,7 @@ def recompute_summary(src_dir: Path, out_dir: Path, cfg: ExternalConfig, *, reas
         for r in delta_rows:
             src = by_key[(r["task_id"], r["classifier"], r["metric"])]
             r["label_equivalence"], r["equivalence_caveat"] = src.get("label_equivalence", ""), src.get("equivalence_caveat", "")
+            r["tcga_label_source"] = src_label[r["task_id"]]    # runs before this column existed used standard labels
         # --- macro: joint bootstrap
         joint, jres = joint_replicates_from_predictions(pred_rows, cohort_of, rep_a, rep_b, classifiers=classifiers,
                                                         n_bootstrap=n_boot, bootstrap_seed=bseed)

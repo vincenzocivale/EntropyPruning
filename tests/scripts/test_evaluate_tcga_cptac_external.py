@@ -56,14 +56,14 @@ def _head(X_tr, y_tr, X_val, y_val, seed):
 
 def _args(root, *extra):
     return mod.build_parser().parse_args(["--data-root", str(root), "--tasks", TID, "--seeds", "42", "--n-bootstrap", "30",
-                                          "--device", "cpu", *extra])
+                                          "--device", "cpu", "--tcga-label-source", "standard", *extra])
 
 
 def test_dry_run_missing_eaf_cache_writes_nothing(tmp_path, capsys):
     root, _ = _build(tmp_path, eaf_test_missing=True)
     assert mod.evaluate(_args(root, "--dry-run")) == 0
     out = capsys.readouterr().out
-    assert "representation_cache_missing" in out and "EXCLUDED" in out and "label_equivalence=uncertain" in out
+    assert "representation_cache_missing" in out and "EXCLUDED" in out and "label_equivalence=partially_equivalent" in out
     assert not (root / "results").exists()
 
 
@@ -208,3 +208,19 @@ def test_recompute_fails_loudly_if_task_level_rows_differ(tmp_path):
     out = out_root / "o4"
     assert _rc(bad, out) == 2
     assert (out / "RUN_ABORTED.json").exists() and not (out / "RUN_COMPLETE.json").exists()
+
+
+def test_cli_flag_default_and_override(tmp_path, capsys):
+    root, _ = _build(tmp_path)
+    base = ["--data-root", str(root), "--tasks", TID, "--seeds", "42", "--n-bootstrap", "30", "--device", "cpu", "--dry-run"]
+    assert mod.build_parser().parse_args(base).tcga_label_source is None            # default = value in the config
+    with pytest.raises(SystemExit):
+        mod.build_parser().parse_args(base + ["--tcga-label-source", "bogus"])
+    assert mod.evaluate(mod.build_parser().parse_args(base + ["--tcga-label-source", "standard"])) == 0
+    out = capsys.readouterr().out
+    assert "tcga_label_source=standard" in out and "ELIGIBLE" in out
+    # config default (cptac_harmonized): harmonized root absent in this synthetic root -> excluded, standard labels NOT used
+    assert mod.evaluate(mod.build_parser().parse_args(base)) == 0
+    out = capsys.readouterr().out
+    assert "tcga_label_source=cptac_harmonized" in out and "EXCLUDED" in out and "labels_missing" in out
+    assert not (root / "results").exists()

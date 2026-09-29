@@ -66,7 +66,7 @@ def build_root(tmp_path, *, n_tcga=60, n_cptac=30, eaf_drop=0, eaf_test_missing=
 
 
 def make_plan(root, cfg=None, *, allow_unverified=False, res=None, task_id=TID):
-    cfg = cfg or eb.load_config()
+    cfg = cfg or eb.apply_label_source(eb.load_config(), "standard")   # synthetic roots hold standard-layout labels
     ra = eb.resolve_cache_dirs(cfg, "full", root / "caches")
     rb = eb.resolve_cache_dirs(cfg, "eaf_keep15", root / "caches")
     task = next(t for t in cfg.tasks if t.task_id == task_id)
@@ -108,7 +108,7 @@ def test_real_config_loads_and_frozen_tasks():
     assert len(cfg.tasks) == 6 and cfg.min_minority_train == 20 and cfg.min_minority_test == 10
     for t in cfg.tasks:
         assert all(c.startswith("TCGA-") for c in t.train_cohorts) and t.test_cohort.startswith("CPTAC-")
-        assert t.label_equivalence == "uncertain" and t.equivalence_caveat and t.status == "included"
+        assert t.label_equivalence == "partially_equivalent" and t.equivalence_caveat and t.status == "included"
     assert {t.biological_group for t in cfg.tasks} == {"brca_pik3ca", "crc", "luad"}
     assert not any("LUSC" in c for t in cfg.tasks for c in t.train_cohorts + (t.test_cohort,))
     assert len(cfg.config_sha256) == 64
@@ -179,7 +179,7 @@ def test_equivalence_gate(tmp_path):
                             has_a=lambda c, s: eb.slide_file_exists(ra(c), s), has_b=lambda c, s: eb.slide_file_exists(rb(c), s),
                             allow_unverified_labels=allow)
         assert expect in plan.reason
-    _, plan, _, _ = make_plan(root, allow_unverified=False)     # uncertain runs
+    _, plan, _, _ = make_plan(root, allow_unverified=False)     # partially_equivalent runs
     assert plan.eligible
 
 
@@ -293,7 +293,7 @@ def test_result_rows_bootstrap_and_consistency(tmp_path):
     for r in dr:
         assert r["n_test_patients"] == 30 and r["n_test_slides"] == 60 and r["n_seeds"] == 2
         assert r["delta_mean"] == pytest.approx(r["mean_b"] - r["mean_a"]) and r["ci_low"] <= r["ci_high"]
-        assert r["label_equivalence"] == "uncertain" and r["equivalence_caveat"]
+        assert r["label_equivalence"] == "partially_equivalent" and r["equivalence_caveat"]
         tm = {x["representation"]: x["mean_over_seeds"] for x in tr if x["metric"] == r["metric"]}
         assert tm["full"] == pytest.approx(r["mean_a"], abs=1e-9) and tm["eaf_keep15"] == pytest.approx(r["mean_b"], abs=1e-9)
     assert set(reps) == {(TID, "mlp", m) for m in eb.METRICS}
@@ -519,3 +519,91 @@ def test_joint_single_class_replicates_dropped_or_fallback():
     m = eb.macro_summary_rows(rows, {"t": "G"}, joint_replicates={("t", "mlp", "auroc"): d})
     r = m[0]
     assert r["n_bootstrap_dropped"] == int(np.isnan(d).sum()) and np.isfinite(r["ci_low"]) and np.isfinite(r["ci_high"])
+
+
+# ---------------------------------------------------------------- TCGA label source (standard vs cptac_harmonized)
+
+
+def _write_labels(path, rows):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("slide_id,label\n" + "".join(f"{s},{y}\n" for s, y in rows))
+
+
+def test_real_config_label_source_frozen_and_equivalence_updated():
+    cfg = eb.load_config()
+    assert {t.tcga_label_source for t in cfg.tasks} == {"cptac_harmonized"}
+    assert all(t.label_equivalence == "partially_equivalent" and t.equivalence_notes for t in cfg.tasks)
+    assert "label_equivalence_audit.csv" in cfg.tasks[0].equivalence_caveat
+    assert cfg.harmonized_labels_subdir.endswith("tcga_v1_cptac_harmonized") and cfg.labels_subdir != cfg.harmonized_labels_subdir
+
+
+def test_apply_label_source_override_and_validation():
+    cfg = eb.load_config()
+    std = eb.apply_label_source(cfg, "standard")
+    assert {t.tcga_label_source for t in std.tasks} == {"standard"} and eb.apply_label_source(cfg, None) is cfg
+    assert len(std.tasks) == 6 and [t.task_id for t in std.tasks] == [t.task_id for t in cfg.tasks]
+    with pytest.raises(eb.ExternalBenchmarkError):
+        eb.apply_label_source(cfg, "bogus")
+
+
+def test_train_labels_resolve_to_harmonized_root_and_test_side_unchanged(tmp_path):
+    root, _ = build_root(tmp_path)
+    wl = root / "datasets/downstream/wsi_level"
+    harm = wl / "tcga_v1_cptac_harmonized"
+    std_rows = [(f"TCGA-AA-{i:04d}-01Z-00-DX1.uuid", i % 2) for i in range(60)]
+    _write_labels(harm / "TCGA-BRCA/labels/pik3ca_mutation.csv", std_rows[:50])      # 10 slides dropped
+    cfg = eb.load_config()
+    ra = eb.resolve_cache_dirs(cfg, "full", root / "caches")
+    task = next(t for t in cfg.tasks if t.task_id == TID)
+    assert task.tcga_label_source == "cptac_harmonized"
+    kw = dict(labels_root=wl, manifest_dir=root / cfg.cptac_manifest_subdir, has_a=lambda c, s: True, has_b=lambda c, s: True)
+    plan_h = eb.plan_task(task, cfg, harmonized_root=harm, **kw)
+    assert plan_h.train.n_labeled == 50 and plan_h.test.n_labeled == 60
+    std_task = eb.apply_label_source(cfg, "standard").tasks[0]
+    plan_s = eb.plan_task(std_task, cfg, harmonized_root=harm, **kw)
+    assert plan_s.train.n_labeled == 60
+    # harmonized selected but root missing -> explicit problem, never a silent fallback to standard labels
+    plan_m = eb.plan_task(task, cfg, harmonized_root=tmp_path / "nowhere", **kw)
+    assert not plan_m.eligible and any("labels_missing" in r for r in plan_m.reasons)
+    plan_n = eb.plan_task(task, cfg, **kw)
+    assert any("harmonized_labels_root_not_provided" in r for r in plan_n.reasons)
+
+
+def test_below_threshold_after_harmonization_is_excluded_with_reason(tmp_path):
+    root, _ = build_root(tmp_path)
+    wl = root / "datasets/downstream/wsi_level"
+    harm = wl / "tcga_v1_cptac_harmonized"
+    rows = [(f"TCGA-AA-{i:04d}-01Z-00-DX1.uuid", int(i < 5)) for i in range(60)]     # 5 minority patients < 20
+    _write_labels(harm / "TCGA-BRCA/labels/pik3ca_mutation.csv", rows)
+    cfg = eb.load_config()
+    task = cfg.tasks[0]
+    plan = eb.plan_task(task, cfg, labels_root=wl, manifest_dir=root / cfg.cptac_manifest_subdir, harmonized_root=harm,
+                        has_a=lambda c, s: True, has_b=lambda c, s: True)
+    assert not plan.eligible and "insufficient_minority_patients: train" in plan.reason
+
+
+def test_provenance_and_result_columns_record_label_source(tmp_path):
+    root, emb = build_root(tmp_path)
+    wl = root / "datasets/downstream/wsi_level"
+    harm = wl / "tcga_v1_cptac_harmonized"
+    _write_labels(harm / "TCGA-BRCA/labels/pik3ca_mutation.csv",
+                  [(f"TCGA-AA-{i:04d}-01Z-00-DX1.uuid", i % 2) for i in range(60)])
+    (harm / "harmonization_provenance.json").write_text('{"x": 1}')
+    cfg = eb.load_config()
+    ra = eb.resolve_cache_dirs(cfg, "full", root / "caches")
+    rb = eb.resolve_cache_dirs(cfg, "eaf_keep15", root / "caches")
+    task = cfg.tasks[0]
+    plan = eb.plan_task(task, cfg, labels_root=wl, manifest_dir=root / cfg.cptac_manifest_subdir, harmonized_root=harm,
+                        has_a=lambda c, s: eb.slide_file_exists(ra(c), s), has_b=lambda c, s: eb.slide_file_exists(rb(c), s))
+    assert plan.eligible, plan.reason
+    out = tmp_path / "run"
+    out.mkdir()
+    eb.execute_run(cfg, [plan], [], [], out_dir=out, rep_a="full", rep_b="eaf_keep15", classifiers=["logreg"], seeds=[42],
+                   n_bootstrap=20, res_a=ra, res_b=rb, load_embedding=embed_loader(emb, ra, rb), head_fit=None,
+                   harmonized_root=harm)
+    prov = json.loads((out / "run_provenance.json").read_text())
+    assert prov["tcga_label_source"] == {TID: "cptac_harmonized"} and prov["harmonized_provenance_sha256"] == eb.harmonized_provenance_sha(harm)
+    assert prov["harmonized_provenance_sha256"] and prov["equivalence_notes"][TID]
+    for f in ("task_results.csv", "paired_deltas.csv"):
+        rows = list(csv.DictReader((out / f).open()))
+        assert rows and {r["tcga_label_source"] for r in rows} == {"cptac_harmonized"}
