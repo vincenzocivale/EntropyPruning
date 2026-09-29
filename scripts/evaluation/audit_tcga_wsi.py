@@ -9,7 +9,7 @@ only to report discrepancies against disk. The only thing written is
 JSON + CSV under $EAF_WSI_ROOT/results/audits/tcga/ (or --out-dir).
 
 Usage:
-    export EAF_WSI_ROOT=/data2/home/vcivale/data/WSI
+    export EAF_WSI_ROOT=<path-to-WSI-store>
     python scripts/evaluation/audit_tcga_wsi.py
 """
 from __future__ import annotations
@@ -55,7 +55,7 @@ def print_summary(report: dict) -> None:
     for c, r in report["cohorts"].items():
         tp = r["tile_eaf_cache_slides"].get(pruned, 0) if pruned else 0
         print(f"{c:10} {r['raw_wsi_files']:5} {r['manifest_audited_slides']:5} {r['manifest_excluded_slides']:4} "
-              f"{r['full_titan_cache_slides']:9} {tp:10} {r['n_patients_universe']:8}")
+              f"{r['full_titan_cache_slides']:9} {tp:10} {r['n_patients_full_titan_cache']:8}")
     print(f"EAF tile source: {pruned}; EAF WSI embedding caches with TCGA: "
           f"{report['wsi_eaf_embedding_caches_with_tcga'] or 'none'}")
     print("\nTasks (cohort/task: slides, patients, classes, missing full / EAF tile / EAF wsi)")

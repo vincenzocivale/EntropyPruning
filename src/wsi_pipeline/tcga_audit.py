@@ -275,6 +275,15 @@ def audit_tcga(
                 k: len([s for s in v["stems"] if owners.get(s) == c]) for k, v in eaf_wsi_sets.items()},
             "n_patients_universe": len({_patient(s) for s in universe}),
             "n_patients_raw": len({_patient(s) for s in raw[c]}),
+            # per-stage patient counts, each comparable to the slide count of the SAME stage
+            "n_patients_manifest_audited": len({_patient(s) for s in manifests[c][0]}),
+            "n_patients_full_titan_cache": len({_patient(s) for s in full_stems[c]}),
+            "n_patients_tile_eaf_pruned": len({_patient(s) for s in eaf_tile}),
+            "patients_le_slides_per_stage": (
+                len({_patient(s) for s in raw[c]}) <= len(raw[c])
+                and len({_patient(s) for s in manifests[c][0]}) <= len(manifests[c][0])
+                and len({_patient(s) for s in full_stems[c]}) <= len(full_stems[c])
+                and len({_patient(s) for s in eaf_tile}) <= len(eaf_tile)),
             "n_patients_with_any_label": len({_patient(s) for s in label_ids}),
             "raw_not_in_full_titan": len(raw[c] - full_stems[c]),
             "full_titan_not_in_raw": len(full_stems[c] - raw[c]),
@@ -351,7 +360,9 @@ def audit_tcga(
 
 COHORT_CSV_FIELDS = ["cohort", "raw_wsi_files", "manifest_audited_slides", "manifest_excluded_slides",
                      "full_titan_cache_slides", "tile_eaf_pruned_slides", "wsi_eaf_embedding_slides",
-                     "n_patients_universe", "n_patients_with_any_label", "n_tasks_on_disk"]
+                     "n_patients_raw", "n_patients_manifest_audited", "n_patients_full_titan_cache",
+                     "n_patients_tile_eaf_pruned", "n_patients_universe", "n_patients_with_any_label",
+                     "n_tasks_on_disk", "patients_le_slides_per_stage"]
 TASK_CSV_FIELDS = ["cohort", "task", "n_slides", "n_patients", "class_counts", "prevalence",
                    "positive_prevalence", "single_class", "duplicate_label_rows",
                    "n_missing_full_embedding", "n_missing_full_case_recoverable",
@@ -370,6 +381,11 @@ def cohort_csv_rows(report: dict[str, Any]) -> list[dict[str, Any]]:
             "full_titan_cache_slides": r["full_titan_cache_slides"],
             "tile_eaf_pruned_slides": r["tile_eaf_cache_slides"].get(pruned, 0) if pruned else 0,
             "wsi_eaf_embedding_slides": r["wsi_eaf_embedding_cache_slides"].get(wsi, 0) if wsi else 0,
+            "n_patients_raw": r["n_patients_raw"],
+            "n_patients_manifest_audited": r["n_patients_manifest_audited"],
+            "n_patients_full_titan_cache": r["n_patients_full_titan_cache"],
+            "n_patients_tile_eaf_pruned": r["n_patients_tile_eaf_pruned"],
+            "patients_le_slides_per_stage": r["patients_le_slides_per_stage"],
             "n_patients_universe": r["n_patients_universe"],
             "n_patients_with_any_label": r["n_patients_with_any_label"],
             "n_tasks_on_disk": len(r["tasks_discovered"]),
