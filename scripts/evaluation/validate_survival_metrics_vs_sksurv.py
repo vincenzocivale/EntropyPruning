@@ -4,7 +4,7 @@
 Run INSIDE an isolated environment that has scikit-survival (it is NOT in eaf_env)::
 
     python -m venv $ENV && $ENV/bin/pip install scikit-survival pandas
-    EAF_WSI_ROOT=/data2/home/vcivale/data/WSI $ENV/bin/python \
+    EAF_WSI_ROOT=<path-to-WSI-store> $ENV/bin/python \
         scripts/evaluation/validate_survival_metrics_vs_sksurv.py
 
 The repo module ``src/wsi_pipeline/tcga_survival.py`` is loaded BY PATH (the
@@ -247,7 +247,7 @@ def surv_matrix(risk, time, grid):
     return np.exp(-np.exp(lp)[:, None] * (np.asarray(grid)[None, :] / np.median(time)))
 
 
-def run_concordance_brier(ts, sks, cases, fixture_out):
+def run_concordance_brier(ts, sks, cases, fixture_out, conv="sksurv"):
     from sksurv import metrics as skm
     from sksurv import util as sku
     from sksurv.nonparametric import CensoringDistributionEstimator
@@ -265,7 +265,7 @@ def run_concordance_brier(ts, sks, cases, fixture_out):
                     extra_tied_event_censored_test_pairs=tie_cens_pairs, train_has_event_censor_tie_time=km_train_event_ties)
 
         # ---- censoring KM (G at test times)
-        km_repo = ts.km_censoring_distribution(trt, tre)
+        km_repo = ts.km_censoring_distribution(trt, tre, convention=conv)
         G_repo = ts.eval_censoring_G(km_repo, t)
         cde = CensoringDistributionEstimator().fit(y_tr)
         with np.errstate(all="ignore"):
@@ -281,7 +281,7 @@ def run_concordance_brier(ts, sks, cases, fixture_out):
                 rows.append(dict(base, metric="censoring_G", status="SKSURV_ERROR", note=repr(ex)))
 
         # ---- Harrell
-        c_repo, den_repo = ts.harrell_cindex(t, e, r)
+        c_repo, den_repo = ts.harrell_cindex(t, e, r, convention=conv)
         try:
             c_sk, conc, disc, tied_r, tied_t = skm.concordance_index_censored(e.astype(bool), t, r)
             c_adj, _ = harrell_sk_convention(t, e, r)
@@ -301,7 +301,7 @@ def run_concordance_brier(ts, sks, cases, fixture_out):
                 "q95": np.quantile(np.concatenate([trt, t]), 0.95), "inf": float("inf")}
         fx["sksurv"]["uno"] = {}
         for tname, tau in taus.items():
-            c_repo_u, den_u, tau_eff = ts.uno_cindex(trt, tre, t, e, r, tau, g_floor=0.0)
+            c_repo_u, den_u, tau_eff = ts.uno_cindex(trt, tre, t, e, r, tau, g_floor=0.0, convention=conv)
             try:
                 c_sk_u = skm.concordance_index_ipcw(y_tr, y_te, r, tau=tau_eff)[0]
                 c_adj_u, _ = uno_sk_convention(trt, tre, t, e, r, tau_eff)
@@ -311,7 +311,7 @@ def run_concordance_brier(ts, sks, cases, fixture_out):
                                  note="g_floor=0"))
                 fx["sksurv"]["uno"][tname] = dict(tau_requested=None if np.isinf(tau) else float(tau), tau_used=float(tau_eff), cindex=float(c_sk_u))
                 # default floor (documented C3): informational
-                c_def, _, tau_def = ts.uno_cindex(trt, tre, t, e, r, tau)
+                c_def, _, tau_def = ts.uno_cindex(trt, tre, t, e, r, tau, convention=conv)
                 if tname == "q75":
                     c_sk_def = skm.concordance_index_ipcw(y_tr, y_te, r, tau=tau_def)[0]
                     rows.append(dict(base, metric="uno_c_ipcw_default_floor", tau=f"{tname}->tau_eff={tau_def:.6g}", repo=float(c_def), sksurv=float(c_sk_def),
@@ -340,7 +340,7 @@ def run_concordance_brier(ts, sks, cases, fixture_out):
         keep_b = t <= trt.max()
         tb, eb, rb = t[keep_b], e[keep_b], r[keep_b]
         y_te_b = structured(sku, eb, tb)
-        km = ts.km_censoring_distribution(trt, tre)
+        km = ts.km_censoring_distribution(trt, tre, convention=conv)
         grid, why = ts.ibs_time_grid(tb, eb, km, float(np.quantile(np.concatenate([trt, t]), 0.75)))
         if grid is None:
             rows.append(dict(base, metric="brier_ibs", status="SKIPPED", note=f"repo ibs_time_grid: {why}"))
@@ -351,7 +351,7 @@ def run_concordance_brier(ts, sks, cases, fixture_out):
                 rows.append(dict(base, metric="brier_ibs", status="SKIPPED", note="grid outside test follow-up range (C6)"))
             else:
                 S = surv_matrix(rb, tb, grid)
-                bs_repo = ts.brier_scores(trt, tre, tb, eb, S, grid, g_floor=0.0)
+                bs_repo = ts.brier_scores(trt, tre, tb, eb, S, grid, g_floor=0.0, convention=conv)
                 ibs_repo = ts.integrated_brier_score(bs_repo, grid)
                 try:
                     times_sk, bs_sk = skm.brier_score(y_tr, y_te_b, S, grid)
@@ -472,57 +472,156 @@ def reproducers(ts, sks):
     out = {}
     t, e, r = [1.0, 1.0, 2.0], [1, 0, 1], [2.0, 1.0, 0.0]
     out["C1_harrell_event_and_censor_tie_time"] = dict(
-        time=t, event=e, risk=r, repo=list(ts.harrell_cindex(t, e, r)), sksurv=[float(skm.concordance_index_censored(np.array(e, bool), np.array(t), np.array(r))[0]),
+        time=t, event=e, risk=r, repo_legacy=list(ts.harrell_cindex(t, e, r, convention='legacy')), repo_sksurv_default=list(ts.harrell_cindex(t, e, r)), sksurv=[float(skm.concordance_index_censored(np.array(e, bool), np.array(t), np.array(r))[0]),
         int(sum(skm.concordance_index_censored(np.array(e, bool), np.array(t), np.array(r))[1:4]))],
         note="repo=(C, n_pairs); sksurv=(C, n_pairs incl. tied-time pair). Pair (event@1, censored@1) is comparable in sksurv only.")
     tt, te_ = [1.0, 1.0, 2.0, 3.0], [1, 0, 0, 1]
-    km_repo = ts.km_censoring_distribution(tt, te_)
+    km_repo = ts.km_censoring_distribution(tt, te_, convention='legacy')
     cde = CensoringDistributionEstimator().fit(sku.Surv.from_arrays(np.array(te_, bool), np.array(tt)))
     out["C2_censoring_KM_tied_times"] = dict(
-        time=tt, event=te_, repo_G=km_repo[1].tolist(), sksurv_G=cde.predict_proba(np.array(km_repo[0])).tolist(), times=km_repo[0].tolist(),
+        time=tt, event=te_, repo_G_legacy=km_repo[1].tolist(), repo_G_sksurv_default=ts.km_censoring_distribution(tt, te_)[1].tolist(), sksurv_G=cde.predict_proba(np.array(km_repo[0])).tolist(), times=km_repo[0].tolist(),
         note="At t=1: n=4, d=1, c=1. repo G=1-1/4=0.75; sksurv G=1-1/(4-1)=0.6667.")
     return out
 
 
 # ----------------------------------------------------------------------------- reporting
-def write_reports(out_dir, versions, rows, reproducer, args):
+def real_data_check(ts, csv_path, seed=20260929):
+    """Real TCGA PFI times, random risk, fixed 70/30 split: repo(sksurv|legacy) vs live sksurv."""
+    import csv
+    from sksurv import metrics as skm
+    from sksurv import util as sku
+    out = {}
+    if not Path(csv_path).exists():
+        return {"error": f"missing {csv_path}"}
+    rows = list(csv.DictReader(open(csv_path)))
+    for cohort in ("LUAD", "BRCA"):
+        tt, ee = [], []
+        for r in rows:
+            if r["type"] != cohort:
+                continue
+            try:
+                t_, e_ = float(r["PFI.time"]), int(float(r["PFI"]))
+            except ValueError:
+                continue
+            if t_ > 0 and e_ in (0, 1):
+                tt.append(t_)
+                ee.append(e_)
+        time, event = np.array(tt), np.array(ee)
+        rng = np.random.default_rng(seed)
+        risk = rng.normal(size=len(time))
+        perm = rng.permutation(len(time))
+        ntr = int(round(0.7 * len(time)))
+        tr, te = perm[:ntr], perm[ntr:]
+        trt, tre, t, e, r = time[tr], event[tr], time[te], event[te], risk[te]
+        _, cnt = np.unique(time, return_counts=True)
+        d = dict(n=len(time), n_train=len(tr), n_test=len(te), event_rate=float(event.mean()),
+                 frac_samples_in_tied_time_groups=float(cnt[cnt > 1].sum() / len(time)), n_unique_times=int(len(cnt)),
+                 test_event_censor_tied_pairs=int(sum(np.count_nonzero((t == t[i]) & (e == 0)) for i in np.flatnonzero(e))),
+                 test_comparable_pairs_sksurv_conv=float(ts.harrell_cindex(t, e, r, convention="sksurv")[1]),
+                 test_comparable_pairs_legacy_conv=float(ts.harrell_cindex(t, e, r, convention="legacy")[1]))
+        y_tr, y_te = sku.Surv.from_arrays(tre.astype(bool), trt), sku.Surv.from_arrays(e.astype(bool), t)
+        sk_h = float(skm.concordance_index_censored(e.astype(bool), t, r)[0])
+        res = dict(harrell=dict(sksurv_live=sk_h))
+        for conv in ("sksurv", "legacy"):
+            res["harrell"][conv] = float(ts.harrell_cindex(t, e, r, convention=conv)[0])
+        tau = float(np.quantile(time, 0.75))
+        _, _, tau_eff = ts.uno_cindex(trt, tre, t, e, r, tau, g_floor=0.0, convention="sksurv")
+        sk_u = float(skm.concordance_index_ipcw(y_tr, y_te, r, tau=tau_eff)[0])
+        res["uno_q75"] = dict(sksurv_live=sk_u, tau_eff=float(tau_eff))
+        for conv in ("sksurv", "legacy"):
+            tau_c = ts.uno_cindex(trt, tre, t, e, r, tau, g_floor=0.0, convention=conv)[2]
+            res["uno_q75"][conv] = float(ts.uno_cindex(trt, tre, t, e, r, tau_c, g_floor=0.0, convention=conv)[0])
+        res["uno_q75"]["sksurv_live_default_floor_repo_value"] = float(ts.uno_cindex(trt, tre, t, e, r, tau, convention="sksurv")[0])
+        keep = t <= trt.max()
+        tb, eb, rb = t[keep], e[keep], r[keep]
+        km = ts.km_censoring_distribution(trt, tre, convention="sksurv")
+        grid, why = ts.ibs_time_grid(tb, eb, km, tau)
+        if grid is None:
+            res["ibs"] = dict(skipped=why)
+        else:
+            grid = grid[(grid < tb.max()) & (grid >= tb.min())]
+            S = surv_matrix(rb, tb, grid)
+            sk_i = float(skm.integrated_brier_score(y_tr, sku.Surv.from_arrays(eb.astype(bool), tb), S, grid))
+            res["ibs"] = dict(sksurv_live=sk_i, grid=[float(grid[0]), float(grid[-1]), len(grid)])
+            for conv in ("sksurv", "legacy"):
+                bs = ts.brier_scores(trt, tre, tb, eb, S, grid, g_floor=0.0, convention=conv)
+                res["ibs"][conv] = float(ts.integrated_brier_score(bs, grid))
+        for k in ("harrell", "uno_q75", "ibs"):
+            m = res[k]
+            if "sksurv_live" in m:
+                m["abs_diff_new_vs_sksurv"] = abs(m["sksurv"] - m["sksurv_live"])
+                m["abs_diff_legacy_vs_sksurv"] = abs(m["legacy"] - m["sksurv_live"])
+                m["abs_diff_legacy_vs_new"] = abs(m["legacy"] - m["sksurv"])
+        d["metrics"] = res
+        out[cohort] = d
+    return out
+
+
+def git_info():
+    import subprocess
+    try:
+        sha = subprocess.check_output(["git", "-C", str(REPO), "rev-parse", "HEAD"], text=True).strip()
+        dirty = bool(subprocess.check_output(["git", "-C", str(REPO), "status", "--porcelain", "--", "src/wsi_pipeline/tcga_survival.py"], text=True).strip())
+    except Exception as ex:  # pragma: no cover
+        return dict(sha=None, error=repr(ex))
+    return dict(sha=sha, tcga_survival_py_modified_vs_HEAD=dirty)
+
+
+def write_reports(out_dir, versions, rows, reproducer, args, legacy_rows, real, sha256, git):
+    import hashlib
     out_dir.mkdir(parents=True, exist_ok=True)
     counts = {}
     for r in rows:
         counts[r["status"]] = counts.get(r["status"], 0) + 1
+    non_info = [r for r in rows if not r["status"].startswith("INFO")]
+    not_agree = [dict(case=r["case"], metric=r["metric"], tau=r.get("tau"), status=r["status"], abs_diff=r.get("abs_diff"), reason=r.get("note")) for r in non_info if r["status"] != "AGREE"]
+    lcounts = {}
+    for r in legacy_rows:
+        lcounts[r["status"]] = lcounts.get(r["status"], 0) + 1
     by_metric = {}
     for r in rows:
         m = r["metric"]
-        d = by_metric.setdefault(m, dict(n=0, max_abs_diff=0.0, max_abs_diff_after_convention=0.0, statuses={}))
+        d = by_metric.setdefault(m, dict(n=0, max_abs_diff=0.0, statuses={}))
         d["n"] += 1
         if r.get("abs_diff") is not None and np.isfinite(r["abs_diff"]):
             d["max_abs_diff"] = max(d["max_abs_diff"], r["abs_diff"])
-        if r.get("abs_diff_after_convention") is not None:
-            d["max_abs_diff_after_convention"] = max(d["max_abs_diff_after_convention"], r["abs_diff_after_convention"])
         d["statuses"][r["status"]] = d["statuses"].get(r["status"], 0) + 1
-    report = dict(versions=versions, tolerance=TOL, status_counts=counts, summary_by_metric=by_metric, conventions=CONVENTIONS, reproducers=reproducer, rows=rows)
-    (out_dir / "metric_validation.json").write_text(json.dumps(report, indent=1, default=float))
-    md = ["# TCGA survival metrics vs scikit-survival", "", f"Versions: `{json.dumps(versions)}`", f"Tolerance (AGREE): {TOL:g}.  Status counts: `{counts}`", "",
-          "## Summary by metric", "", "| metric | n cases | max abs diff | max abs diff after sksurv-convention re-impl | statuses |", "|---|---|---|---|---|"]
+    legacy_by_metric = {}
+    for r in legacy_rows:
+        d = legacy_by_metric.setdefault(r["metric"], dict(n=0, max_abs_diff_legacy_vs_sksurv=0.0))
+        d["n"] += 1
+        if r.get("abs_diff") is not None and np.isfinite(r["abs_diff"]):
+            d["max_abs_diff_legacy_vs_sksurv"] = max(d["max_abs_diff_legacy_vs_sksurv"], r["abs_diff"])
+    report = dict(all_within_tolerance=(len(not_agree) == 0 and len(non_info) > 0), convention_validated="sksurv", tolerance=TOL, versions=versions, git=git,
+                  tcga_survival_py_sha256=sha256, status_counts=counts, non_agree_rows=not_agree, summary_by_metric=by_metric,
+                  legacy_convention_informational=dict(status_counts=lcounts, summary_by_metric=legacy_by_metric),
+                  real_data_check=real, conventions=CONVENTIONS, reproducers=reproducer, rows=rows, legacy_rows=legacy_rows)
+    (out_dir / "metric_validation_v2.json").write_text(json.dumps(report, indent=1, default=float))
+    md = ["# TCGA survival metrics vs scikit-survival (v2, default convention 'sksurv')", "",
+          f"all_within_tolerance: **{report['all_within_tolerance']}**  (tolerance {TOL:g}); convention_validated: sksurv",
+          f"Versions: `{json.dumps(versions)}`", f"Repo git: `{json.dumps(git)}`; tcga_survival.py sha256 `{sha256}`", f"Status counts: `{counts}`", "",
+          "Non-AGREE rows: " + ("none" if not not_agree else json.dumps(not_agree, default=float)), "", "## Summary by metric (default convention)", "",
+          "| metric | n | max abs diff | statuses |", "|---|---|---|---|"]
     for m, d in by_metric.items():
-        md.append(f"| {m} | {d['n']} | {d['max_abs_diff']:.3g} | {d['max_abs_diff_after_convention']:.3g} | {d['statuses']} |")
-    md += ["", "## Conventions", ""] + [f"* **{k}**: {v}" for k, v in CONVENTIONS.items()]
-    md += ["", "## Minimal reproducers", "", "```json", json.dumps(reproducer, indent=1), "```", "", "## Per-case table", "",
-           "| case | metric | tau/grid | repo | sksurv | abs diff | after-convention diff | status |", "|---|---|---|---|---|---|---|---|"]
-    def f(x):
-        return "" if x is None else (f"{x:.10g}" if isinstance(x, float) else str(x))
-    for r in rows:
-        md.append(f"| {r['case']} | {r['metric']} | {r.get('tau') or ''} | {f(r.get('repo'))} | {f(r.get('sksurv'))} | {f(r.get('abs_diff'))} | {f(r.get('abs_diff_after_convention'))} | {r['status']} |")
-    (out_dir / "metric_validation.md").write_text("\n".join(md) + "\n")
-    return counts
+        md.append(f"| {m} | {d['n']} | {d['max_abs_diff']:.3g} | {d['statuses']} |")
+    md += ["", "## Informational: convention='legacy' vs sksurv", "", f"Status counts: `{lcounts}`", "", "| metric | n | max abs diff legacy vs sksurv |", "|---|---|---|"]
+    for m, d in legacy_by_metric.items():
+        md.append(f"| {m} | {d['n']} | {d['max_abs_diff_legacy_vs_sksurv']:.3g} |")
+    md += ["", "## Real data: TCGA PFI, random risk (fixed seed), 70/30 split", "", "```json", json.dumps(real, indent=1, default=float), "```",
+           "", "## Conventions", ""] + [f"* **{k}**: {v}" for k, v in CONVENTIONS.items()]
+    md += ["", "## Minimal reproducers (legacy vs sksurv)", "", "```json", json.dumps(reproducer, indent=1), "```"]
+    (out_dir / "metric_validation_v2.md").write_text("\n".join(md) + "\n")
+    return report
 
 
 def main():
+    import hashlib
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     root = os.environ.get("EAF_WSI_ROOT")
     ap.add_argument("--out-dir", type=Path, default=(Path(root) / "results/audits/tcga_survival") if root else None)
     ap.add_argument("--fixtures-dir", type=Path, default=REPO / "tests/fixtures/survival_reference")
-    ap.add_argument("--no-fixtures", action="store_true")
+    ap.add_argument("--write-fixtures", action="store_true", help="(re)generate frozen fixtures (only needed if sksurv version or generator changes)")
+    ap.add_argument("--real-csv", type=Path, default=(Path(root) / "datasets/downstream/wsi_level/tcga_v1_clinical/tcga_cdr_survival.csv") if root else None)
     args = ap.parse_args()
     if args.out_dir is None:
         ap.error("set EAF_WSI_ROOT or pass --out-dir")
@@ -538,22 +637,26 @@ def main():
         versions["scikit_learn"] = sklearn.__version__
     except ImportError:
         pass
+    sha256 = hashlib.sha256((REPO / "src/wsi_pipeline/tcga_survival.py").read_bytes()).hexdigest()
 
-    rows, fx_c = run_concordance_brier(ts, sksurv, concordance_cases(), None)
+    rows, fx_c = run_concordance_brier(ts, sksurv, concordance_cases(), None, conv="sksurv")
+    legacy_rows, _ = run_concordance_brier(ts, sksurv, concordance_cases(), None, conv="legacy")
+    for r in legacy_rows:
+        r["status"] = "LEGACY_" + r["status"]
     rows_cox, fx_cox = run_cox(ts, cox_cases())
     rows += rows_cox
     repro = reproducers(ts, sksurv)
-    counts = write_reports(args.out_dir, versions, rows, repro, args)
-    print("status counts:", counts)
-    bad = [r for r in rows if r["status"] in ("UNEXPLAINED", "SKSURV_ERROR")]
-    for r in bad[:30]:
-        print("  ", r["status"], r["case"], r["metric"], r.get("tau"), r.get("abs_diff"), r.get("note"))
-    if not args.no_fixtures:
+    real = real_data_check(ts, args.real_csv, ) if args.real_csv else {"error": "no csv"}
+    report = write_reports(args.out_dir, versions, rows, repro, args, legacy_rows, real, sha256, git_info())
+    print("all_within_tolerance:", report["all_within_tolerance"], "status counts:", report["status_counts"])
+    for r in report["non_agree_rows"][:30]:
+        print("  NON-AGREE", r)
+    if args.write_fixtures:
         args.fixtures_dir.mkdir(parents=True, exist_ok=True)
-        meta = dict(versions=versions, tolerance=TOL, note="Frozen sksurv reference outputs; regenerate with scripts/evaluation/validate_survival_metrics_vs_sksurv.py inside the isolated sksurv env.")
+        meta = dict(versions=versions, tolerance=TOL, note="Frozen sksurv reference outputs; regenerate with scripts/evaluation/validate_survival_metrics_vs_sksurv.py --write-fixtures inside the isolated sksurv env.")
         (args.fixtures_dir / "concordance_brier.json").write_text(json.dumps(dict(meta=meta, cases=fx_c), default=float))
         (args.fixtures_dir / "cox.json").write_text(json.dumps(dict(meta=meta, cases=fx_cox), default=float))
-    print("report:", args.out_dir / "metric_validation.md")
+    print("report:", args.out_dir / "metric_validation_v2.md")
 
 
 if __name__ == "__main__":
