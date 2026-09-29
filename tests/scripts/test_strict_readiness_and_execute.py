@@ -36,6 +36,7 @@ def test_strict_pathobench_core_v1_fails_on_survival_blocked_evaluator() -> None
     assert "BLOCKED_EVALUATOR" in result.stdout
 
 
+@pytest.mark.real_execute
 def test_run_benchmark_execute_external_v1_reports_blocker_not_crash() -> None:
     result = _run(["scripts/evaluation/run_benchmark.py", "--benchmark", "external_v1", "--representation", "eaf_final", "--execute"])
     assert result.returncode == 0, result.stderr
@@ -48,6 +49,7 @@ def test_run_benchmark_execute_external_v1_reports_blocker_not_crash() -> None:
         assert outcome["status"] in {"BLOCKED_MULTI_ROOT", "BLOCKED_RAW", "READY_FOR_EXECUTION", "EXECUTED", "EXECUTION_FAILED"}
 
 
+@pytest.mark.real_execute
 def test_run_benchmark_execute_pathobench_survival_not_ready() -> None:
     result = _run(["scripts/evaluation/run_benchmark.py", "--benchmark", "pathobench_core_v1", "--representation", "full_tile__full_wsi", "--execute"])
     assert result.returncode == 0, result.stderr
