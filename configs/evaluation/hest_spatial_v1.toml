@@ -1,0 +1,131 @@
+# hest_spatial_v1 -- FROZEN protocol for the HEST spatial-program readout, Full vs EAF.
+#
+# Everything below was decided by the orchestrator from the read-only audit
+# ($EAF_WSI_ROOT/results/audits/hest_spatial/) BEFORE any performance number was seen.
+# No decision may be revised in response to a result. Delta convention: EAF - Full.
+# This file replaces (does not edit) configs/evaluation/spatial_biology_hest_breast_v1*.toml.
+#
+# (1) LEVEL: tile/spot level ONLY.
+#     Full CONCH v1.5 spot embeddings vs Tile-EAF src02_keep15 spot embeddings, keyed by
+#     spot_id into datasets/hest_biology_hest1k_breast_v1/spots.csv (audit: both files finite,
+#     118024 rows, ids identical to spots.csv in order, 0 rows equal between Full and EAF).
+#     The WSI-level spot-resolved comparison (Full TITAN vs WSI-EAF src01_keep15) is NOT
+#     DEFINED: TITAN / WSI-EAF export one pooled embedding per slide, no per-spot representation
+#     exists and no caches exist for these slides. It is written as
+#     level=wsi_spot_resolved, status=not_defined and is never fabricated.
+#
+# (2) COHORTS: the dataset on disk has 128 sections = 104 breast (Spatial Transcriptomics, IDC,
+#     20x, 31 patients) + 24 renal-cell-carcinoma sections (Visium, SCCRCC, 40x, 24 patients;
+#     HEST metadata tags the tissue "Lymph node"). Cohort is perfectly confounded with
+#     organ / platform / resolution, and provenance.json is stale (30 sample ids), so:
+#       PRIMARY   = breast only (the protocol's name). Patient->split taken unchanged from
+#                   split.json restricted to breast patients: train 19 / validation 6 / test 6.
+#       SECONDARY = kidney RCC analysed on its OWN, never pooled with breast
+#                   (split.json patients 14 / 5 / 5).
+#
+# (3) PROGRAMS: immune_activation and stromal_ecm from the ENSEMBL GMT. The symbol GMT scores
+#     zero programs against the current expression matrix (audit coverage 0.35 / 0.46 < 0.8:
+#     identifier-namespace mismatch), so the frozen-protocol GMT path is replaced by the Ensembl
+#     one (data-driven correction; symbols mapped to Ensembl ids with mygene.info).
+#     Program score: log1p(CP10k) per spot, per-gene z-score fitted on TRAIN spots only (of the
+#     analysed cohort / fold), mean over usable genes (train std > 1e-12), a program is included
+#     iff usable/declared >= 0.8. No other programs are added.
+#
+# (4) PROBE (identical for Full and EAF): StandardScaler fit on train only -> Ridge (no PCA);
+#     alpha chosen ONLY by patient-grouped CV inside the TRAIN set, from
+#     spatial_metrics.DEFAULT_ALPHAS. The test set is never touched by anything fitted. The
+#     validation split is used only for reporting sanity metrics (validation_sanity.csv); it is
+#     never used for selection.
+#
+# (5) ANALYSES
+#     primary_test_split   : fit on the train patients, evaluate on the frozen TEST patients.
+#                            Breast has only 6 test patients: CIs are wide and unstable; the
+#                            outputs report n_patients and the number of distinct patient
+#                            resamples.
+#     secondary_patient_cv : PRE-SPECIFIED before results. Patient-rotation 5-fold CV over ALL
+#                            patients of the cohort (breast 31, kidney 24), patient-grouped
+#                            folds (deterministic, seed 42), out-of-fold predictions for every
+#                            patient, same probe, alpha AND program statistics chosen inside
+#                            each fold's train part only, paired patient bootstrap over all
+#                            patients. Random spot-level splits are forbidden (asserted).
+#
+# (6) METRICS via src/wsi_pipeline/spatial_metrics.py (conventions documented there):
+#     per-slide -> patient mean -> cohort mean (patient is the unit).
+#     Edge / hotspot-threshold variants use ONE train-derived threshold T per program and
+#     fold = the median of the TRAIN program scores (ground truth only; truth and prediction
+#     are shifted by -T so the library threshold is 0; all metrics are shift-invariant).
+#
+# (7) PAIRED UNCERTAINTY: patient-clustered paired bootstrap, ONE shared patient draw for Full
+#     and EAF, 2000 replicates, fixed seed. Spots are never treated as independent.
+#
+# (8) INFORMATIVENESS (from Full only, never from delta-EAF; computed per cohort/program on the
+#     TRAIN-set patient-grouped OOF predictions of Full): informative iff Full train-side CV
+#     Pearson >= 0.30 AND its lower 95% patient-bootstrap bound > 0.10, else weak_signal.
+#     All programs stay in every output; only the `informativeness` column differs.
+#
+# (9) QUALITATIVE EXAMPLES: fixed rule, no cherry-picking (see [qualitative]).
+
+[protocol]
+id = "hest_spatial_v1"
+level = "tile"
+representation = "eaf_keep15"        # run directory suffix: <UTC-ts>__full_vs_eaf_keep15
+seed = 42
+primary_cohort = "breast"
+delta = "eaf - full"
+
+[inputs]
+spots = "$EAF_WSI_ROOT/datasets/hest_biology_hest1k_breast_v1/spots.csv"
+expression = "$EAF_WSI_ROOT/datasets/hest_biology_hest1k_breast_v1/expression.npz"
+split = "$EAF_WSI_ROOT/datasets/hest_biology_hest1k_breast_v1/split.json"
+gmt = "$EAF_WSI_ROOT/datasets/hest_biology_hest1k_breast_v1/immune_stromal_programs_v1_ensembl.gmt"
+full_embeddings = "$EAF_WSI_ROOT/caches/spatial/hest_biology_hest1k_breast_v1/conch_v15/tile/full.npz"
+eaf_embeddings = "$EAF_WSI_ROOT/caches/experiments/hest_biological_conch15_titan/final/seed_42/spatial/tile/eaf.npz"
+eaf_export_provenance = "$EAF_WSI_ROOT/caches/experiments/hest_biological_conch15_titan/final/seed_42/spatial/tile/provenance.json"
+
+[cohorts.breast]
+spots_cohort = "hest_breast_idc"
+role = "primary"
+
+[cohorts.kidney]
+spots_cohort = "hest_kidney_rcc_visium"
+role = "secondary_separate"
+
+[programs]
+names = ["immune_activation", "stromal_ecm"]
+min_signature_coverage = 0.8
+
+[probe]
+alphas = [0.01, 0.1, 1.0, 10.0, 100.0, 1000.0, 10000.0]   # == spatial_metrics.DEFAULT_ALPHAS (asserted)
+cv_splits = 5                                                # patient-grouped, inside TRAIN only
+
+[analyses]
+names = ["primary_test_split", "secondary_patient_cv"]
+
+[analyses.secondary_patient_cv]
+n_folds = 5
+fold_seed = 42
+
+[metrics]
+# library metric name -> reported metric name; tier fixed now.
+primary = ["pearson", "rmse", "edge_rmse", "moran_abs_error", "hotspot_auroc"]
+secondary = ["spearman", "edge_rmse_grad", "hotspot_auroc_thr"]
+# hotspot_auroc == library hotspot_auroc_q (slide's own top-20% truth); hotspot_auroc_thr == train-median variant.
+threshold_rule = "train_median_of_program_score"
+
+[bootstrap]
+n_bootstrap = 2000
+seed = 42
+ci = 0.95
+min_patients_reliable_ci = 10        # fewer patients -> ci_reliability = "wide_unstable_few_patients"
+
+[informativeness]
+min_cv_pearson = 0.30
+min_ci_low = 0.10
+n_bootstrap = 2000
+seed = 42
+side = "train"                       # Full, train-side OOF only
+
+[qualitative]
+# per cohort, on the primary-analysis TEST split: sort test slides by (n_spots, slide_id) and take
+# index (n - 1) // 2 (lower median); the same slide is used for every program.
+rule = "median_spot_count_test_slide_lower_median_tie_slide_id"
