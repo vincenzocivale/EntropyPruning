@@ -12,7 +12,7 @@ What it does (never extracts tiles / features, never trains, never touches a GPU
   6. writes a dry-run extraction manifest + readiness table + JSON provenance into a NEW directory.
 
 Usage:
-    export EAF_WSI_ROOT=/data2/home/vcivale/data/WSI OMP_NUM_THREADS=8
+    export EAF_WSI_ROOT=<path-to-WSI-store> OMP_NUM_THREADS=8
     python scripts/evaluation/audit_surgen_readiness.py \
         --czi-site-packages <isolated venv>/lib/python3.11/site-packages
 The CZI library is NOT installed in eaf_env; --czi-site-packages APPENDS an isolated venv's site-packages
@@ -838,7 +838,7 @@ def run(args: argparse.Namespace) -> dict:
             "inputs_sha256": {t: _sha256(root / SPLIT_REL / t / "k=all.tsv") for t in TASKS} | {"SR386_labels.csv": _sha256(root / LABELS_REL)},
             "commands": [
                 "python -m venv <scratch>/czi_env && <scratch>/czi_env/bin/python -m pip install pylibCZIrw  (isolated; eaf_env untouched)",
-                "export EAF_WSI_ROOT=/data2/home/vcivale/data/WSI OMP_NUM_THREADS=8",
+                "export EAF_WSI_ROOT=<path-to-WSI-store> OMP_NUM_THREADS=8",
                 "python scripts/evaluation/audit_surgen_readiness.py --czi-site-packages <scratch>/czi_env/lib/python3.11/site-packages",
             ],
         },
