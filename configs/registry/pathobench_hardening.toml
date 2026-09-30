@@ -1,0 +1,51 @@
+# FROZEN hardening rules for the finished PathoBench panel run (Full vs EAF keep15).
+# Written BEFORE the heterogeneity classification / p-values / retention values were computed.
+# Do not tune to the six results; a change requires pathobench_hardening_v2.
+[hardening]
+hardening_id = "pathobench_hardening_v1"
+frozen_at = "2026-09-30"
+source_panel_id = "pathobench_panel_v1"
+tasks = ["bracs/slidelevel_coarse", "bracs/slidelevel_fine", "mut_het_rcc/BAP1_mutation",
+         "mut_het_rcc/PBRM1_mutation", "mut_het_rcc/SETD2_mutation", "ucla_lung/progression_regression"]
+run_suffix = "__hardening_v1"
+repro_atol_delta = 1e-5     # recomputed point estimates / CI must match source paired_deltas.csv within this
+repro_atol_ci = 1e-5
+# multiclass y_score is stored with 8 significant digits in predictions.csv (ties near 1.0 change macro-AUROC by ~1e-4)
+repro_atol_multiclass = 5e-4
+
+[pvalue]
+convention = "two-sided percentile-bootstrap p = min(1, 2*min((#{d*<=0}+1)/(B+1), (#{d*>=0}+1)/(B+1))), d* = valid replicate deltas (EAF - Full), B = number of valid replicates. +1 smoothing: p is never 0; the minimum reportable p is 2/(B+1)."
+
+[multiplicity]
+alpha = 0.05
+status = "secondary, exploratory"
+note = "Secondary, exploratory analysis. Primary inference is the paired 95% CI per task. With 6 tasks (4 for AUPRC) and no correction, ~0.30 (~0.20) false-positive 'significant' tasks are expected under the global null; BH controls FDR (assuming independence/PRDS across tasks; tasks share cases within a cohort), Holm is reported as a stricter FWER robustness column."
+family_primary = "primary_auroc"    # DeltaAUROC (macro-AUROC OvR for multiclass), 6 tasks
+family_auprc = "binary_auprc"       # DeltaAUPRC, 4 binary tasks
+
+[retention]
+formula = "R = (AUROC_EAF - 0.5) / (AUROC_Full - 0.5), binary tasks only"
+min_full_above_chance = 0.10
+validity_rule = "report R only when AUROC_Full - 0.5 >= 0.10; otherwise R_not_interpretable (reason full_too_close_to_chance)"
+ci_rule = "bootstrap percentile 95% CI of R on the same replicates; replicates whose AUROC_Full - 0.5 < 0.10 are dropped and counted"
+multiclass = "R_not_defined_multiclass: chance level of macro-AUROC OvR is 0.5 per class but the multiclass analogue is not validated; conservative choice: not reported"
+ratio = "ratio_eaf_over_full = mean_eaf / mean_full reported separately for all tasks (simple alternative, no chance correction)"
+
+[heterogeneity]
+# Delta = task DeltaAUROC (macro for multiclass), [lo, hi] its paired 95% CI, w = hi - lo. Applied mechanically.
+narrow_ci_width = 0.06
+large_effect = 0.10
+tolerance = 1e-12
+rule_text = """uncertain_wide_ci: lo<=0<=hi and w>0.06
+preserved: lo<=0<=hi and w<=0.06
+modest_degradation: hi<0 and delta>-0.10
+large_degradation: hi<0 and delta<=-0.10
+positive_delta: lo>0 and delta<0.10 (a positive difference on this benchmark, not a causal improvement claim)
+large_positive_delta: lo>0 and delta>=0.10"""
+
+[conclusion]
+string = "PathoBench shows heterogeneous task-specific retention rather than a systematic performance collapse."
+check = "conclusion_supported = (no task in large_degradation) AND (NOT all six tasks share one sign with CI excluding zero, i.e. not all hi<0 and not all lo>0)"
+
+[cancellation]
+note = "No flat macro across tasks is reported. Per family: sum(|delta|) vs |sum(delta)|; a large gap means signed effects cancel in any average."
