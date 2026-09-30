@@ -113,6 +113,10 @@ def load_paired(run_dir: Path) -> pd.DataFrame:
     p = pd.read_csv(Path(run_dir) / "paired_deltas.csv")
     for c in ("dataset", "task", "family", "task_type"):
         p[c] = p[c].astype(str)
+    # the evaluator writes 'binary_classification'/'multiclass_classification' and 'macro_auroc_ovr'
+    p["task_type"] = p["task_type"].str.replace("_classification", "", regex=False)
+    if "metric" in p:
+        p["metric"] = p["metric"].replace({"macro_auroc_ovr": "macro_auroc"})
     if "eligibility" in p:
         p = p[p["eligibility"].isin([PRIMARY, LOW])]
     else:

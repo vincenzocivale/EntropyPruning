@@ -139,3 +139,23 @@ def test_figures_headless(tmp_path):
     for stem in ("forest_delta_headline", "scatter_full_vs_eaf", "family_summary", "performance_retention"):
         assert (d / "figures" / f"{stem}.pdf").stat().st_size > 0
         assert (d / "figures" / f"{stem}.png").stat().st_size > 0
+
+
+def test_evaluator_naming_is_normalised(tmp_path):
+    """The evaluator writes task_type='multiclass_classification' and metric='macro_auroc_ovr'."""
+    import pandas as pd
+    import make_pathobench_main_table as mp
+
+    d = tmp_path / "run"
+    d.mkdir()
+    pd.DataFrame([
+        dict(dataset="bracs", task="coarse", family="morphology", task_type="multiclass_classification",
+             eligibility="primary", metric="macro_auroc_ovr", metric_tier="primary", mean_full=.8, mean_eaf=.79,
+             delta=-.01, ci_low=-.03, ci_high=.01),
+        dict(dataset="x", task="y", family="molecular", task_type="binary_classification",
+             eligibility="primary", metric="auroc", metric_tier="primary", mean_full=.7, mean_eaf=.7,
+             delta=0, ci_low=-.02, ci_high=.02),
+    ]).to_csv(d / "paired_deltas.csv", index=False)
+    p = mp.load_paired(d)
+    assert set(p["task_type"]) == {"multiclass", "binary"}
+    assert "macro_auroc" in set(p["metric"]) and "macro_auroc_ovr" not in set(p["metric"])
