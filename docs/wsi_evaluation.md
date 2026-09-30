@@ -626,8 +626,15 @@ WSI) and F (EE, computed live) are **already fully materialized** for every
 TCGA/CPTAC dataset in the frozen benchmark; only C (full/non-pruned tile
 cache) is missing, and C is **not a blocking dependency** for evaluating
 either FF or EE (FF reads E directly, EE reads D live; neither touches C).
-`pathobench_core_v1` datasets (BRACS, MUT-HET-RCC, UCLA Lung, Valentino) have
-**no cache at any stage** -- full pipeline required.
+As of that audit (Phase 2B, before 2026-09-30), `pathobench_core_v1` datasets
+(BRACS, MUT-HET-RCC, UCLA Lung, Valentino) had **no cache at any stage**.
+**Superseded 2026-09-30**: caches now exist for BRACS (547/547), MUT-HET-RCC
+(1307 slides: 1291 in the split + 16 not in the split), UCLA Lung (112/112) --
+Full and EAF 1:1, 0 skipped -- and partially for Valentino (tile caches 177/178,
+Full TITAN 176, no WSI-EAF embeddings). Built with the frozen exporter
+(`scripts/features/export_wsi_eaf_embeddings.py --dataset-key <key> --variant
+eaf_final --cohorts ''`), checkpoints verified by sha256 (tile `f5144983...`, WSI
+`507d480e...`). SURGEN has no cache. See `docs/wsi_dataset_catalog.md`.
 
 **BRACS patient mapping** (Section 5, `src/wsi_pipeline/bracs_metadata.py`):
 resolved from the dataset's own official `BRACS.xlsx` (`WSI_Information`
@@ -763,3 +770,38 @@ result would be written).
 **Artifact layout.** For where raw datasets, manifests, tile/WSI caches,
 training-run directories and the frozen `eaf_final` checkpoints physically
 live under `$EAF_WSI_ROOT`, see `docs/wsi_artifact_layout.md`.
+
+## 24. pathobench_panel_v1 (frozen panel, results, hardening, readiness)
+
+Added 2026-09-30. Full detail, exact reproduce commands and limitations are in
+`docs/pathobench_panel_v1.md`; the frozen definitions are in
+`configs/registry/pathobench_panel.toml` and `configs/registry/pathobench_hardening.toml`.
+`pathobench_core_v1` (Section 4) is unchanged; the panel is a separate, later
+first-tranche definition (13 tasks) and does not edit core membership.
+
+- Run `20260930T082408Z__full_vs_eaf_keep15` under
+  `results/wsi_evaluation/pathobench_panel/pathobench_panel_v1/`: 6 of 13 tasks
+  run (BRACS coarse and fine, Mut-Het-RCC BAP1/PBRM1/SETD2, UCLA
+  progression_regression); 7 excluded (SURGEN x5: no cache, CZI; Valentino x2:
+  minority-class rule).
+- Delta AUROC (EAF - Full; macro-AUROC OvR for BRACS), paired case-clustered 95%
+  CI: BRACS coarse +0.0047 [-0.0147, +0.0235]; BRACS fine -0.0206 [-0.0345,
+  -0.0060]; BAP1 -0.0459 [-0.0777, -0.0131]; PBRM1 +0.0021 [-0.0194, +0.0243];
+  SETD2 +0.0483 [+0.0178, +0.0772]; UCLA -0.0261 [-0.0917, +0.0465].
+- Secondary exploratory hardening (`..._hardening_v1/`): BH/Holm, retention and
+  mechanical heterogeneity classes. Neutral conclusion: PathoBench shows
+  heterogeneous task-specific retention rather than a systematic performance
+  collapse. Positive deltas are differences on this benchmark, not a causal
+  improvement claim.
+- BRACS case-vs-slide audit: `docs/methods/bracs_case_vs_slide.md`.
+- Readiness audits (CPU-only): SURGEN (`results/audits/surgen_readiness/`,
+  blocked by CZI reader/env and 4 truncated files) and PANDA
+  (`results/audits/panda_readiness/`, 19.1% local subset, not eligible).
+- Valentino decision (FINAL, thresholds unchanged): `valentino_msi` (131 vs 5)
+  and `valentino_molecular_subtype` (87 vs 9) remain excluded (minority unique
+  test cases < 10); `valentino_msi` and OS/PFS are additionally data-blocked by
+  two slides (`0004-029`, `0004-020`). Known registry discrepancy, not edited
+  here: `configs/registry/tasks.toml` declares
+  `pathobench_valentino_molecular_subtype` as multiclass while the on-disk split
+  is binary; the panel evaluator uses the observed type. Correct in the next
+  registry revision.

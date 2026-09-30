@@ -4,7 +4,12 @@
 Reads: official PathoBench split (k=all.tsv), raw train.csv, directory listing of the raw tiffs (names+sizes only).
 Writes ONLY new files under $EAF_WSI_ROOT/results/audits/panda_readiness/.
 """
-from src.wsi_pipeline.cpu_only import enforce_cpu_only
+import sys as _sys
+from pathlib import Path as _Path
+
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[2]))  # runnable as a plain script
+
+from src.wsi_pipeline.cpu_only import enforce_cpu_only  # noqa: E402
 
 enforce_cpu_only()
 

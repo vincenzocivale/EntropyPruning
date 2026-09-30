@@ -55,14 +55,23 @@ such and not silently upgraded to "verified" here.
 - **mapping**: VERIFIED -- 547/547 = 100%, cross-checked against
   `BRACS.xlsx` patient IDs (Section 22, `docs/wsi_evaluation.md`)
 - **preprocessing**: SUPPORTED (SVS, no reader blocker)
-- **representation-cache status**: none materialized yet (`audit_compute_inventory.py`
-  finding: `pathobench_core_v1` datasets have no cache at any stage)
-- **blocker**: none format-wise; full tessellation + tile-EAF + WSI-EAF
-  inference required before any score exists
+- **representation-cache status** (updated 2026-09-30): COMPLETE, cache key `bracs_v1`.
+  Full CONCH tile, Full TITAN and pruned Tile-EAF `src02_keep15` caches cover
+  547/547 slides; frozen WSI-EAF `src01_keep15` embeddings materialized 547/547
+  (Full<->EAF 1:1, 0 skipped) under `caches/wsi_eaf/bracs_v1/{titan,src01_keep15}`.
+  Cache build done 2026-09-30 with the frozen exporter (`scripts/features/export_wsi_eaf_embeddings.py --dataset-key <key> --variant eaf_final --cohorts ''`); checkpoints verified by sha256 (tile `f5144983...`, WSI `507d480e...`). (History: an earlier `audit_compute_inventory.py` finding, before
+  2026-09-30, stated that `pathobench_core_v1` datasets had no cache at any
+  stage; that is superseded for BRACS.)
+- **panel result** (2026-09-30): evaluated in `pathobench_panel_v1`, see
+  `docs/pathobench_panel_v1.md`. Case structure audit:
+  `docs/methods/bracs_case_vs_slide.md` (official split case-disjoint in all 5
+  folds; 114/189 cases have >1 slide; label disagreement inside a case in 56
+  cases/298 slides (coarse) and 78 cases/374 slides (fine); audit at
+  `results/audits/bracs_case_labels/20260930T083831Z/`).
+- **blocker**: none
 - **tier**: CORE (coarse) / EXTENDED (fine)
-- **next action**: run the standard preprocess -> FF cache -> EE cache
-  pipeline once compute is scheduled; `slidelevel_fine` needs no new
-  inference beyond that (same 547 slides, same representation)
+- **next action**: none for caching (complete); downstream results are in
+  `docs/pathobench_panel_v1.md`
 
 ### MUT-HET-RCC
 
@@ -86,11 +95,14 @@ such and not silently upgraded to "verified" here.
   the same official `mut-het-rcc` split resource -- not independently
   re-counted row-by-row in this pass
 - **preprocessing**: SUPPORTED (SVS)
-- **representation-cache status**: none materialized yet
-- **blocker**: none format-wise
+- **representation-cache status** (updated 2026-09-30): COMPLETE, cache key
+  `mut_het_rcc_v1`. 1307 slides in cache (1291 in the official split + 16 raw
+  slides not in the split), Full/EAF 1:1, 0 skipped. Cache build done 2026-09-30 with the frozen exporter (`scripts/features/export_wsi_eaf_embeddings.py --dataset-key <key> --variant eaf_final --cohorts ''`); checkpoints verified by sha256 (tile `f5144983...`, WSI `507d480e...`).
+- **panel result** (2026-09-30): BAP1, PBRM1, SETD2 run in `pathobench_panel_v1`
+  (`docs/pathobench_panel_v1.md`).
+- **blocker**: none
 - **tier**: CORE (PBRM1) / EXTENDED (BAP1, SETD2)
-- **next action**: all three tasks reuse **one** WSI representation once
-  built for `pathobench_mut_het_rcc_pbrm1` -- adding BAP1/SETD2 requires a
+- **next action**: none for caching; all three tasks reuse **one** WSI representation built for `pathobench_mut_het_rcc_pbrm1` -- adding BAP1/SETD2 requires a
   downstream head only, never new inference (see Section "Representation
   reuse" below)
 
@@ -111,10 +123,13 @@ such and not silently upgraded to "verified" here.
   `docs/wsi_evaluation.md` Section 4 and `pathobench_eval.classify_fold_semantics()`
 - **mapping**: VERIFIED
 - **preprocessing**: SUPPORTED (NDPI has an existing reader in this pipeline)
-- **representation-cache status**: none materialized yet
+- **representation-cache status** (updated 2026-09-30): COMPLETE, cache key
+  `ucla_lung_v1`, 112/112 Full and EAF. Cache build done 2026-09-30 with the frozen exporter (`scripts/features/export_wsi_eaf_embeddings.py --dataset-key <key> --variant eaf_final --cohorts ''`); checkpoints verified by sha256 (tile `f5144983...`, WSI `507d480e...`).
+- **panel result** (2026-09-30): `progression_regression` run in
+  `pathobench_panel_v1` (`docs/pathobench_panel_v1.md`).
 - **blocker**: none
 - **tier**: CORE
-- **next action**: standard preprocess -> FF/EE pipeline
+- **next action**: none for caching
 
 ### Valentino (VALENTINO .tif subcohort)
 
@@ -138,16 +153,30 @@ such and not silently upgraded to "verified" here.
     rule applies
 - **mapping**: VERIFIED for all four tasks (registry `notes` on `datasets.valentino`)
 - **preprocessing**: SUPPORTED (TIF)
-- **representation-cache status**: none materialized yet
-- **blocker**: survival evaluator is `NOT_READY` (no resolvable PathoBench
+- **representation-cache status** (updated 2026-09-30): PARTIAL, cache key
+  `valentino_v1`. Tile caches hold 177/178 slides, Full TITAN 176. NO
+  `src01_keep15` (WSI-EAF) embeddings were generated: not needed, because both
+  Valentino panel tasks are excluded by the frozen eligibility rule (below).
+  Cache build done 2026-09-30 with the frozen exporter (`scripts/features/export_wsi_eaf_embeddings.py --dataset-key <key> --variant eaf_final --cohorts ''`); checkpoints verified by sha256 (tile `f5144983...`, WSI `507d480e...`).
+- **panel decision (FINAL, 2026-09-30, thresholds unchanged)**:
+  `valentino_msi` (131 vs 5 cases) and `valentino_molecular_subtype` (87 vs 9)
+  REMAIN EXCLUDED from the panel classification (minority-class unique cases in
+  the union of test folds < 10). Additionally `valentino_msi` is data-blocked by
+  2 slides (`0004-029`: no usable tissue / no tile cache; `0004-020`: a 1-tile
+  slide that crashes the frozen TITAN in the Full cache), which also block
+  `OS_VALENTINO` / `PFS_VALENTINO` via the same split. Data cannot unblock this.
+- **registry discrepancy (known, not edited)**: `configs/registry/tasks.toml`
+  declares `pathobench_valentino_molecular_subtype` as multiclass, but the
+  official split on disk is binary ('No RAS/BRAF' 87 vs 'RAS/BRAF' 9); the panel
+  evaluator uses the observed type. To be corrected in the next registry
+  revision.
+- **blocker (survival)**: survival evaluator is `NOT_READY` (no resolvable PathoBench
   CoxNet hyperparameter spec, `sksurv`/`lifelines` not installed -- see
   `docs/wsi_evaluation.md` Section 20/22) for OS and PFS specifically;
   MSI and molecular_subtype are classification and not blocked by this
 - **tier**: CORE (MSI, OS) / EXTENDED (molecular_subtype, PFS)
-- **next action**: once FF/EE representations exist for the 178 VALENTINO
-  slides (shared across all four tasks), `valentino_molecular_subtype` needs
-  a downstream head only; OS/PFS additionally need the survival evaluator
-  built (tracked, not implemented here)
+- **next action**: none via data (see panel decision above); the survival
+  evaluator status for OS/PFS is unchanged
 
 ## 2. Extended datasets
 
@@ -172,9 +201,38 @@ such and not silently upgraded to "verified" here.
   other four -- do not conflate "same namespace" with "individually confirmed")
 - **preprocessing**: `NEEDS_CZI_READER` -- CZI is unsupported by the current
   EAF preprocessing stack
-- **representation-cache status**: none; blocked upstream of caching by the
-  CZI reader gap
-- **blocker**: CZI ingestion unimplemented
+- **representation-cache status**: none (2026-09-30); blocked upstream of caching
+- **readiness audit (2026-09-30, CPU-only)**: `results/audits/surgen_readiness/`
+  (manifest `surgen_extraction_manifest.csv`). CZI reader
+  `src/wsi_pipeline/czi_reader.py` (pylibCZIrw 6.1.0, lazy optional import; NOT
+  installed in `eaf_env`, validated in an isolated venv: `pip install pylibCZIrw
+  numpy pillow lxml`). Opens 423/427 raw CZI; 4 truncated downloads (T072, T075,
+  T079, T091; T091 is also in OS) need re-download. All slides 40x, ~0.1112
+  um/px, Bgr24, 2.9-56 Gpx, 8-10 pyramid levels; 1.78 TB raw. TRIDENT already
+  supports CZI natively (`CZIWSI`, pylibCZIrw). Minimal changes still needed
+  (NOT done): install pylibCZIrw in the runtime env, add `"czi"` to
+  `raw_manifest._FORMAT_EXTENSIONS`, same recipe (`--mag 20 --patch-size 512`;
+  20x needs downsample ~4.497, TRIDENT reads level 2 and resizes ~1.124).
+- **mapping (updated 2026-09-30)**: exact-id 100% for all 5 tasks. 5-fold, each
+  case tested once. N: braf 388 cases (0:346, 1:42), mmr 389 (0:359, 1:30), ras
+  389 (0:251, 1:138), died_within_5_years 387 (0:242, 1:145), OS 144 (all
+  events, 0 censored). Frozen-rule preview: all primary. (Supersedes the
+  "UNVERIFIED" entries above, which were true when written.) Split `case_id`
+  loses leading zeros for ids < 100: join on integer or `slide_id`.
+- **OS status**: all 144 rows are deceased (time-to-death among deceased,
+  selected on the outcome); KM censoring distribution identically 1, so Uno C =
+  Harrell C (restricted by tau) and IBS = plain Brier integral (verified
+  numerically, difference 0.0). Recommended status
+  `survival_uncensored_selected_on_event` (secondary/exploratory); C-index is
+  valid only as rank concordance among deceased and is not comparable to
+  censored OS (TCGA, Valentino).
+- **label notes**: `died_within_5_years` = died during observation (161 deaths,
+  incl. 9 after 5 years). 10 RAS split rows are labelled 0 despite a mutation in
+  `SR386_labels.csv` (all `kras_codon_117` FAIL: probable false negatives).
+- **cost estimates (not measured)**: ~1.04 M tiles, ~3.2 GB CONCH cache, ~1.9 h
+  CONCH GPU time for 423 slides; segmentation/decode time unmeasured and likely
+  dominant.
+- **blocker**: CZI ingestion not wired into the runtime env (see minimal changes)
 - **tier**: **EXTENDED_HIGH_PRIORITY**
 - **reason for priority**: one preprocessing integration (a CZI reader)
   unlocks five endpoints on the same 427-slide WSI corpus -- OS,
@@ -286,10 +344,19 @@ such and not silently upgraded to "verified" here.
 - **raw format**: TIFF
 - **PathoBench mapping**: `panda/isup_grade`, 9555 PathoBench-labeled slides
   total
-- **locally matched**: ~1827/9555 (~19.1%) per the prior audit and the
-  registry `notes` field on `datasets.panda` ("Only ~1827/9555 ... available
-  locally as of the last audit") -- `UNVERIFIED` as an exact figure in this
-  pass (no fresh count run; kept as previously reported, not re-derived)
+- **locally matched** (audit 2026-09-30, `results/audits/panda_readiness/`,
+  CPU-only; supersedes the earlier ~1827/9555 prior-audit figure): 2032 local
+  tiffs = 1827 official + 205 not in the official split; 7728 official slides
+  missing (766 test, 6962 train). The local subset is a contiguous alphabetical
+  id block (first ~19.1% of official ids; id-prefix permutation p=0.0001) with
+  no detectable ISUP/provider bias (permutation p=0.677/0.795). Test coverage
+  19.7% (188/954), train 19.1%; smallest local test class ISUP5 = 16 cases.
+  Exploratory-use criteria fixed before reading results (C1 test coverage>=50%,
+  C2 every class>=20 local test cases, C3-C5 permutation p>=0.05 for
+  ISUP/provider/id-prefix, C6 train coverage>=50%) are NOT all met: not eligible
+  even as exploratory. A valid benchmark needs the full official split (~268 GB,
+  7728 slides); completing only the test set ~26.5 GB. Manifest:
+  `panda_missing_manifest.csv`.
 - **task type**: 6-class ISUP grade (0-5)
 - **status**: `INCOMPLETE_DOWNLOAD`
 - **mapping**: `PARTIAL` (subset only)
@@ -297,7 +364,7 @@ such and not silently upgraded to "verified" here.
 - **explicit rule**: the reduced local subset must **not** be included in
   `pathobench_core_v1` under any circumstances (partial-N would silently
   change the benchmark's statistical power/composition)
-- **next action**: complete the official 9555-slide download before any
+- **next action**: complete the official 9555-slide download (only after SURGEN; needs the full split) before any
   publication-grade evaluation; no task registered for PANDA in this pass
 
 ## 3. Auxiliary (non-PathoBench) datasets
@@ -325,19 +392,25 @@ such and not silently upgraded to "verified" here.
 
 | Dataset | Tier | Format | Mapping | Tasks | Blocker |
 |---|---|---|---|---|---|
-| BRACS | CORE / EXTENDED | SVS | VERIFIED (547/547) | slidelevel_coarse (core), slidelevel_fine (ext) | none |
-| MUT-HET-RCC | CORE / EXTENDED | SVS | VERIFIED (1291/1291) | PBRM1 (core), BAP1, SETD2 (ext) | none |
-| UCLA Lung | CORE | NDPI | VERIFIED (112/112) | progression_regression | none |
-| Valentino (.tif) | CORE / EXTENDED | TIF | VERIFIED (136-170/178-set) | valentino_msi, OS (core); molecular_subtype, PFS (ext) | survival evaluator NOT_READY (OS/PFS only) |
-| SURGEN (SR386) | EXTENDED_HIGH_PRIORITY | CZI | PARTIAL (OS 144/144 verified; others UNVERIFIED) | OS, died_within_5_years, braf/mmr/ras mutant | NEEDS_CZI_READER |
+| BRACS | CORE / EXTENDED | SVS | VERIFIED (547/547) | slidelevel_coarse (core), slidelevel_fine (ext) | none; caches complete 547/547 (2026-09-30), panel-evaluated |
+| MUT-HET-RCC | CORE / EXTENDED | SVS | VERIFIED (1291/1291) | PBRM1 (core), BAP1, SETD2 (ext) | none; caches complete 1307 (2026-09-30), panel-evaluated |
+| UCLA Lung | CORE | NDPI | VERIFIED (112/112) | progression_regression | none; caches complete 112/112 (2026-09-30), panel-evaluated |
+| Valentino (.tif) | CORE / EXTENDED | TIF | VERIFIED (136-170/178-set) | valentino_msi, OS (core); molecular_subtype, PFS (ext) | survival evaluator NOT_READY (OS/PFS only); msi/molecular_subtype EXCLUDED from panel (minority < 10); msi + OS/PFS data-blocked by 2 slides; tile caches 177/178 |
+| SURGEN (SR386) | EXTENDED_HIGH_PRIORITY | CZI | exact-id 100% for all 5 tasks (2026-09-30 audit) | OS, died_within_5_years, braf/mmr/ras mutant | CZI reader not installed in runtime env; 4 truncated files; no cache |
 | Valentino BRAF | EXTENDED | CZI | UNVERIFIED | grading, mmr, tils, synapto, lymphovas_invasion | NEEDS_CZI_READER |
 | Valentino MISSONI | AUXILIARY | CZI | NON_PATHOBENCH | none | no task defined |
 | CPTAC_EXT (6 cohorts) | EXTENDED | DICOM | PARTIAL/UNVERIFIED_SLIDE_ID | ccrcc_dhmc, hnsc, pda, gbm, ov, ucec (not yet registered) | NEEDS_DICOM_MAPPING |
 | DHMC LUAD | EXTENDED | archive_zip | PARTIAL/UNVERIFIED_RAW_ID | growth-pattern subtype (5-class) | NEEDS_EXTRACTION |
 | DHMC CCRCC | EXTENDED | archive_zip | PARTIAL/UNVERIFIED_RAW_ID | cptac_ccrcc_dhmc/OncoTreeCode | NEEDS_EXTRACTION |
-| PANDA | EXTENDED_PENDING_DATA | TIFF | PARTIAL (~19.1% local) | isup_grade (6-class) | INCOMPLETE_DOWNLOAD |
+| PANDA | EXTENDED_PENDING_DATA | TIFF | PARTIAL (1827/9555 official, 19.1%; audited 2026-09-30, not eligible) | isup_grade (6-class) | INCOMPLETE_DOWNLOAD |
 | MULTISCANNER | AUXILIARY | unspecified | NON_PATHOBENCH | none defined | n/a |
 | COMET | AUXILIARY | NDPI | NON_PATHOBENCH | none defined | n/a |
+
+Other extension candidates (audited 2026-09-30, unchanged, not benchmarkable now):
+DHMC LUAD (raw zips not extracted; smallest class 5), DHMC ccRCC (PNG,
+cohort-confounded), CPTAC extended DICOM (mapping incomplete; slides mapping to
+tissue slides: ccRCC 122/245, GBM 119/243, HNSCC 142/256, OV 0/160, PDA 134/242,
+UCEC 52/93).
 
 ## 5. Representation reuse (dataset-level, not task-level)
 
@@ -346,6 +419,8 @@ never on (task, representation) -- see `docs/wsi_evaluation.md` Section 14
 and `src/wsi_pipeline/metadata_registry.py::resolve_legacy_teacher_cache_dir`/
 `resolve_legacy_tile_cache_dir`. Concretely:
 
+- **Status (2026-09-30)**: caches are built for BRACS, MUT-HET-RCC and UCLA Lung
+  (complete), Valentino (tile caches only, no WSI-EAF), not for SURGEN.
 - **MUT-HET-RCC**: one representation cache serves `PBRM1_mutation` (core),
   and, once built, `BAP1_mutation`/`SETD2_mutation` (extended) with zero
   additional inference -- all three read the same 1291-slide tile/WSI cache.
@@ -386,6 +461,12 @@ Both tuples are byte-identical to their pre-existing values in
 `tests/wsi_pipeline/test_metadata_registry_extended.py::test_core_v1_membership_unchanged`).
 
 ## 7. Not run in this pass
+
+(Historical, dated 2026-09-25: this describes the registry pass only. On 2026-09-30 the
+CPU-only audits listed in the panel doc were run against the live store, and the
+caches for BRACS, MUT-HET-RCC, UCLA Lung were built; see the dataset sections above
+and `docs/pathobench_panel_v1.md`. Entries still marked `UNVERIFIED` above were not
+re-audited.)
 
 `$EAF_WSI_ROOT` was unset/unmounted in this session, so none of the
 read-only audit scripts (`audit_wsi_readiness.py`, `audit_slide_identity.py`,
