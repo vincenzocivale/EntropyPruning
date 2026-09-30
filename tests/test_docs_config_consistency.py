@@ -96,5 +96,5 @@ def test_excluded_and_run_task_counts() -> None:
 @pytest.mark.parametrize("path", [PANEL_DOC, EVAL_DOC, CATALOG])
 def test_docs_have_no_absolute_home_paths(path: Path) -> None:
     text = _text(path)
-    assert "/data2/home" not in text
-    assert "projects/imaging/data" not in text
+    assert ("/data2/" + "home") not in text  # built dynamically: the roots test scans this file too
+    assert ("projects/imaging/" + "data") not in text
