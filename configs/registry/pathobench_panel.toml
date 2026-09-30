@@ -1,0 +1,180 @@
+version = 1
+# Frozen PathoBench panel `pathobench_panel_v1` -- Full (CONCH v1.5 + TITAN) vs frozen EAF (src01_keep15).
+#
+# Panel membership and every threshold below were fixed BEFORE any downstream performance was inspected.
+# Changing membership/thresholds after results were seen is forbidden: create pathobench_panel_v2.
+# CPTAC / DHMC / PANDA are NOT in this tranche. There is NO grading task in the official split set
+# (none exists, none is remapped or fabricated).
+#
+# Task ids and split paths come from configs/registry/tasks.toml (`registry_task_id`) and the real dirs
+# datasets/downstream/wsi_level/pathobench_v1/splits/<split_dataset>/<split_task>/k=all.tsv. A task whose
+# split / cache is absent or blocked is written to exclusions.csv with a machine-readable reason; it is
+# never fabricated or remapped.
+#
+# Protocol summary (see src/wsi_pipeline/pathobench_panel.py):
+#   * OFFICIAL splits only (k=all.tsv fold_i columns: 5 = k-fold partition, 50 = independent Monte-Carlo
+#     resamples). The files carry no validation column -> hyperparameters are fixed a priori
+#     (STRICT_LINEAR_PROBE_LOGREG_KWARGS: balanced logistic regression, C=1, train-only StandardScaler).
+#   * PRIMARY aggregation: k-fold -> pooled out-of-fold score per case; Monte-Carlo -> per-case mean of the
+#     probabilities over the folds in which it was held out; metrics on the pooled per-case scores.
+#     Mean-over-folds of per-fold metrics is reported as secondary descriptive columns.
+#   * PAIRED uncertainty: case-clustered bootstrap with ONE shared case draw per replicate for Full and EAF.
+#   * Tasks are NOT exchangeable: family_summary is descriptive (no p-values, no flat all-family mean).
+
+[panel]
+panel_id = "pathobench_panel_v1"
+frozen_at = "2026-09-30"
+splits_subdir = "datasets/downstream/wsi_level/pathobench_v1/splits"
+baseline = "full"
+representation = "eaf_keep15"
+n_bootstrap = 2000
+bootstrap_seed = 42
+classification_seed = 42
+survival_seeds = [42, 43, 44]
+min_cache_coverage = 0.98
+threshold = 0.5
+description = "13-task PathoBench panel (morphology / molecular / progression-outcome / survival), Full vs EAF keep15, official splits."
+
+# Frozen eligibility thresholds (label counts only, computed before any metric).
+[eligibility.classification]
+# minority-class UNIQUE cases in the union of the test folds
+min_minority_cases_excluded_below = 10   # < 10  -> excluded
+min_minority_cases_primary = 20          # 10-19 -> secondary_low_power, >= 20 -> primary
+[eligibility.survival]
+min_events_excluded_below = 20           # < 20  -> excluded
+min_events_primary = 40                  # 20-39 -> secondary_low_power, >= 40 -> primary
+
+[representations.full]
+subdir = "titan"
+description = "Full CONCH v1.5 tiles -> full TITAN slide embedding"
+[representations.eaf_keep15]
+subdir = "src01_keep15"
+registry_id = "src01_keep15"
+description = "EAF tile encoder (src02_keep15) -> EAF WSI encoder (src01_keep15), pruned 15%"
+
+# cache_key = directory under caches/wsi_eaf/. Empty -> resolved from configs/registry/datasets.toml.
+[datasets.bracs]
+cache_key = "bracs_v1"
+split_dataset = "bracs"
+[datasets.mut_het_rcc]
+cache_key = "mut_het_rcc_v1"
+split_dataset = "mut-het-rcc"
+[datasets.surgen_sr386]
+cache_key = "surgen_v1"          # NOT present on disk at freeze time (CZI slides) -> tasks excluded until built
+split_dataset = "sr386_"
+[datasets.valentino]
+cache_key = "valentino_v1"
+split_dataset = "crc_outcomes"
+[datasets.ucla_lung]
+cache_key = "ucla_lung_v1"
+split_dataset = "ucla_lung"
+
+# sample_unit: "slide" = every slide is a sample (metrics on slides, bootstrap CLUSTERED by case);
+#              "case"  = slide embeddings of a case are mean-pooled (same rule for Full and EAF).
+# expected_type is the type registered in tasks.toml; the OBSERVED type (from the label set) is what is run.
+
+[[tasks]]
+dataset = "bracs"
+split_task = "slidelevel_coarse"
+registry_task_id = "pathobench_bracs_coarse"
+family = "morphology"
+expected_type = "multiclass_classification"
+sample_unit = "slide"
+
+[[tasks]]
+dataset = "bracs"
+split_task = "slidelevel_fine"
+registry_task_id = "pathobench_bracs_fine"
+family = "morphology"
+expected_type = "multiclass_classification"
+sample_unit = "slide"
+
+[[tasks]]
+dataset = "mut_het_rcc"
+split_task = "BAP1_mutation"
+registry_task_id = "pathobench_mut_het_rcc_bap1"
+family = "molecular"
+expected_type = "binary_classification"
+sample_unit = "case"
+
+[[tasks]]
+dataset = "mut_het_rcc"
+split_task = "PBRM1_mutation"
+registry_task_id = "pathobench_mut_het_rcc_pbrm1"
+family = "molecular"
+expected_type = "binary_classification"
+sample_unit = "case"
+
+[[tasks]]
+dataset = "mut_het_rcc"
+split_task = "SETD2_mutation"
+registry_task_id = "pathobench_mut_het_rcc_setd2"
+family = "molecular"
+expected_type = "binary_classification"
+sample_unit = "case"
+
+[[tasks]]
+dataset = "surgen_sr386"
+split_task = "braf_mutant_binary"
+registry_task_id = "pathobench_surgen_braf"
+family = "molecular"
+expected_type = "binary_classification"
+sample_unit = "case"
+
+[[tasks]]
+dataset = "surgen_sr386"
+split_task = "mmr_loss_binary"
+registry_task_id = "pathobench_surgen_mmr"
+family = "molecular"
+expected_type = "binary_classification"
+sample_unit = "case"
+
+[[tasks]]
+dataset = "surgen_sr386"
+split_task = "ras_mutant_binary"
+registry_task_id = "pathobench_surgen_ras"
+family = "molecular"
+expected_type = "binary_classification"
+sample_unit = "case"
+
+[[tasks]]
+dataset = "valentino"
+split_task = "valentino_msi"
+registry_task_id = "pathobench_valentino_msi"
+family = "molecular"
+expected_type = "binary_classification"
+sample_unit = "case"
+
+[[tasks]]
+dataset = "valentino"
+split_task = "valentino_molecular_subtype"
+registry_task_id = "pathobench_valentino_molecular_subtype"
+family = "molecular"
+expected_type = "multiclass_classification"
+sample_unit = "case"
+
+[[tasks]]
+dataset = "ucla_lung"
+split_task = "progression_regression"
+registry_task_id = "pathobench_ucla_lung_progression"
+family = "progression_outcome"
+expected_type = "binary_classification"
+sample_unit = "case"
+
+[[tasks]]
+dataset = "surgen_sr386"
+split_task = "died_within_5_years"
+registry_task_id = "pathobench_surgen_died_within_5_years"
+family = "progression_outcome"
+expected_type = "binary_classification"
+sample_unit = "case"
+
+[[tasks]]
+dataset = "surgen_sr386"
+split_task = "OS"
+registry_task_id = "pathobench_surgen_os"
+family = "survival"
+expected_type = "survival"
+sample_unit = "case"
+event_col = "OS_event"
+time_col = "OS_days"
