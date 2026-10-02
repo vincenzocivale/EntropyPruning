@@ -87,8 +87,31 @@ def load_dirs(base, names):
     return ds, tk, ms, mi
 
 
-def build_unified(base, out_dir, root, names=DEFAULT_DIRS) -> dict:
+DEFAULT_OVERRIDES = ("cptac_ov_mapping_v2",)
+
+
+def _apply_overrides(base, overrides, ds, tk, ms, mi):
+    """Rows of an override dir REPLACE rows with the same (dataset, task) / dataset / manifest path; every replacement
+    is returned so it can be recorded (no silent supersession)."""
+    replaced = []
+    if not overrides:
+        return ds, tk, ms, mi, replaced
+    ods, otk, oms, omi = load_dirs(base, overrides)
+    keys = {(r["dataset"], r["task"]) for r in otk}
+    dkeys = {r["dataset"] for r in ods}
+    for r in tk:
+        if (r["dataset"], r["task"]) in keys:
+            replaced.append({"dataset": r["dataset"], "task": r["task"], "was": r["readiness"]})
+    tk = [r for r in tk if (r["dataset"], r["task"]) not in keys] + otk
+    ds = [r for r in ds if r["dataset"] not in dkeys] + ods
+    ms = [r for r in ms if not any(r.get("dataset") == d for d in dkeys)] + oms
+    mi = [r for r in mi if r.get("dataset") not in dkeys] + omi
+    return ds, tk, ms, mi, replaced
+
+
+def build_unified(base, out_dir, root, names=DEFAULT_DIRS, overrides=DEFAULT_OVERRIDES) -> dict:
     ds, tk, ms, mi = load_dirs(base, names)
+    ds, tk, ms, mi, replaced = _apply_overrides(base, overrides, ds, tk, ms, mi)
     ds, tk, ms = _norm_rows(ds, root), _norm_rows(tk, root), _norm_rows(ms, root)
     ds = [pr.validate_dataset_row(r) for r in ds]
     tk = [pr.validate_task_row(r) for r in tk]
@@ -101,13 +124,21 @@ def build_unified(base, out_dir, root, names=DEFAULT_DIRS) -> dict:
     problems = check_states(tk, ds) + verify_manifest_index(mi, root)
     paths = pr.write_readiness_outputs(out_dir, ds, tk, ms, mi)
     return dict(paths=paths, dataset_rows=ds, task_rows=tk, missing_rows=ms, manifest_rows=mi, problems=problems,
+                superseded=replaced, overrides=list(overrides or ()),
                 counts=dict(Counter(r["readiness"] for r in tk)),
                 dataset_counts=dict(Counter(r["readiness"] for r in ds)))
 
 
 def write_snapshot(path, task_rows) -> str:
-    """Tracked, deterministic snapshot of the task-level registry (paths already normalised)."""
-    return pr.write_manifest(path, task_rows, pr.TASK_COLUMNS, sort_key=("dataset", "task"))
+    """Tracked, deterministic snapshot of the task-level registry (paths already normalised).
+
+    Unlike data manifests (frozen, immutable) the registry snapshot is a living document versioned by git: the file is
+    rewritten with byte-identical content for identical rows (sorted, LF) and its sha256 is returned.
+    """
+    rows = sorted(task_rows, key=lambda r: (str(r["dataset"]), str(r["task"])))
+    path = Path(path)
+    path.write_text(pr._render(rows, pr.TASK_COLUMNS))
+    return pr.sha256_file(path)
 
 
 def render_readme(dataset_rows, task_rows) -> str:
@@ -133,3 +164,30 @@ def render_readme(dataset_rows, task_rows) -> str:
     cnt = Counter(r["readiness"] for r in task_rows)
     out += ["", "## Counts (tasks)", ""] + [f"- `{s}`: {cnt.get(s, 0)}" for s in pr.STATES]
     return "\n".join(out) + "\n"
+
+
+# ---------------------------------------------------------------- catalog <-> registry consistency
+_BLOCK_RE = re.compile(r"<!-- readiness:begin dataset=(?P<ds>[\w\-]+) -->\n(?P<body>.*?)<!-- readiness:end -->", re.S)
+
+
+def render_catalog_block(dataset, task_rows) -> str:
+    rows = sorted((r for r in task_rows if r["dataset"] == dataset), key=lambda r: r["task"])
+    if not rows:
+        raise RegistryError(f"catalog references dataset {dataset!r} that has no task in the registry")
+    states = sorted({r["readiness"] for r in rows})
+    head = states[0] if len(states) == 1 else "mixed"
+    items = ", ".join(f"{r['task']}=`{r['readiness']}`" for r in rows)
+    return (f"- **readiness (registry v1, generated)**: `{head}` -- {items}. "
+            f"Source of truth: `configs/registry/pathobench_readiness_v1.csv`.\n")
+
+
+def sync_catalog_text(text, task_rows) -> str:
+    """Replace the generated body of every readiness marker block; unknown datasets raise."""
+    def _sub(m):
+        return (f"<!-- readiness:begin dataset={m.group('ds')} -->\n" + render_catalog_block(m.group("ds"), task_rows)
+                + "<!-- readiness:end -->")
+    return _BLOCK_RE.sub(_sub, text)
+
+
+def catalog_blocks(text) -> dict:
+    return {m.group("ds"): m.group("body") for m in _BLOCK_RE.finditer(text)}

@@ -32,7 +32,9 @@ def main(argv=None) -> int:
     ap.add_argument("--out-dir", default=None)
     ap.add_argument("--readme", default=str(REPO / "docs" / "pathobench_readiness.md"))
     ap.add_argument("--snapshot", default=str(REPO / "configs" / "registry" / "pathobench_readiness_v1.csv"))
-    ap.add_argument("--no-repo-outputs", action="store_true", help="do not write README/snapshot (tests)")
+    ap.add_argument("--catalog", default=str(REPO / "docs" / "wsi_dataset_catalog.md"), help="catalog whose readiness marker blocks are regenerated")
+    ap.add_argument("--overrides", nargs="*", default=list(reg.DEFAULT_OVERRIDES), help="per-dataset dirs whose rows explicitly REPLACE same-key rows (recorded)")
+    ap.add_argument("--no-repo-outputs", action="store_true", help="do not write README/snapshot/catalog (tests)")
     a = ap.parse_args(argv)
     if not a.root:
         ap.error("EAF_WSI_ROOT / --root required")
@@ -40,18 +42,21 @@ def main(argv=None) -> int:
     base = root / "results" / "audits" / "pathobench_readiness"
     ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     out = Path(a.out_dir) if a.out_dir else base / f"unified_{ts}"
-    res = reg.build_unified(base, out, root, a.dirs)
+    res = reg.build_unified(base, out, root, a.dirs, a.overrides)
     if res["problems"]:
         print("PROBLEMS:\n  " + "\n  ".join(res["problems"]))
     sha = None
     if not a.no_repo_outputs:
         sha = reg.write_snapshot(a.snapshot, res["task_rows"])
         Path(a.readme).write_text(reg.render_readme(res["dataset_rows"], res["task_rows"]))
+        cat = Path(a.catalog)
+        if cat.is_file():
+            cat.write_text(reg.sync_catalog_text(cat.read_text(), res["task_rows"]))
     git = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO, capture_output=True, text=True).stdout.strip()
     (out / "RUN_COMPLETE.json").write_text(json.dumps({
         "status": "complete" if not res["problems"] else "complete_with_problems",
         "completed_utc": datetime.now(timezone.utc).isoformat(), "cpu_only": True, "gpu_used": False,
-        "source_dirs": a.dirs, "n_datasets": len(res["dataset_rows"]), "n_tasks": len(res["task_rows"]),
+        "source_dirs": a.dirs, "override_dirs": a.overrides, "superseded_rows": res["superseded"], "n_datasets": len(res["dataset_rows"]), "n_tasks": len(res["task_rows"]),
         "task_state_counts": res["counts"], "dataset_state_counts": res["dataset_counts"],
         "manifests_verified": not any("manifest" in p or "sha256" in p or "n_rows" in p for p in res["problems"]),
         "n_manifests": len(res["manifest_rows"]), "problems": res["problems"], "git_sha": git,

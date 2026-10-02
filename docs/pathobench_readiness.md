@@ -18,7 +18,7 @@ Final states (no others exist):
 | cptac_ccrcc_dhmc | `blocked_data` | png-in-zip + dicom_sm | 370 / 933 | 0.2423 | NO GPU COMMAND APPLIES until the data blocker is resolved. Data-completion action: obtain the original DHMC ccRCC whole-slide files (pyramid… |
 | cptac_gbm | `blocked_data` | dicom | 462 / 462 | 1.0000 |  |
 | cptac_hnscc | `blocked_data` | dicom | 390 / 390 | 1.0000 |  |
-| cptac_ov | `blocked_data` | dicom | 222 / 222 | 0.0000 |  |
+| cptac_ov | `blocked_data` | dicom | 222 / 222 | 1.0000 |  |
 | cptac_pda | `blocked_data` | dicom | 557 / 557 | 1.0000 |  |
 | cptac_ucec | `blocked_data` | dicom | 883 / 883 | 1.0000 |  |
 | dhmc_luad | `excluded_by_protocol` | bigtiff_pyramidal | 143 / 143 | 1.0 | # APPLIES ONLY IF the frozen protocol is amended (task is excluded_by_protocol). Needs a GPU; add a DATASETS entry 'dhmc_luad_v1\|dhmc_luad\… |
@@ -48,7 +48,7 @@ Final states (no others exist):
 | cptac_hnscc | Histologic_Grade | `blocked_data` | 107 / 107 | 1.0000 | no DICOM SM decoder in the pipeline (coverage 107/107 = 1.000 >= 0.98 but no adapter reads DICOM series into tiles) |
 | cptac_hnscc | Immune_class | `blocked_data` | 107 / 107 | 1.0000 | no DICOM SM decoder in the pipeline (coverage 107/107 = 1.000 >= 0.98 but no adapter reads DICOM series into tiles) |
 | cptac_hnscc | OS | `blocked_data` | 102 / 102 | 1.0000 | no DICOM SM decoder in the pipeline (coverage 102/102 = 1.000 >= 0.98 but no adapter reads DICOM series into tiles) |
-| cptac_ov | Immune_class | `blocked_data` | 0 / 51 | 0.0000 | mapped 0/51 = 0.000 < 0.98; 160 split slides resolve only to non-tissue or no series (unmatched=160) |
+| cptac_ov | Immune_class | `blocked_data` | 51 / 51 | 1.0000 | no DICOM SM decoder in the pipeline (mapping accepted: patient_id_plus_container_identifier; Check 3 gate revised after first run, see provenance) |
 | cptac_pda | Immune_class | `blocked_data` | 105 / 105 | 1.0000 | no DICOM SM decoder in the pipeline (coverage 105/105 = 1.000 >= 0.98 but no adapter reads DICOM series into tiles) |
 | cptac_pda | OS | `blocked_data` | 97 / 97 | 1.0000 | no DICOM SM decoder in the pipeline (coverage 97/97 = 1.000 >= 0.98 but no adapter reads DICOM series into tiles) |
 | cptac_pda | SMAD4_mutation | `blocked_data` | 105 / 105 | 1.0000 | no DICOM SM decoder in the pipeline (coverage 105/105 = 1.000 >= 0.98 but no adapter reads DICOM series into tiles) |
