@@ -30,14 +30,30 @@ such and not silently upgraded to "verified" here.
 
 ## Status vocabulary
 
-- **Mapping**: `VERIFIED` / `PARTIAL` / `UNVERIFIED` / `NON_PATHOBENCH`
-- **Preprocessing**: `SUPPORTED` / `NEEDS_CZI_READER` / `NEEDS_DICOM_MAPPING`
+- **Readiness state (final, from 2026-10-02)**: the registry
+  `configs/registry/pathobench_readiness_v1.csv` is the source of truth; see
+  `docs/pathobench_readiness.md`. Four states:
+  - `ready`: data, mapping and reading verified; extraction/evaluation can proceed.
+  - `ready_for_gpu_extraction`: all CPU-verifiable checks pass; only GPU feature
+    extraction remains.
+  - `blocked_data`: missing or unusable data or tooling (e.g. no decoder, no MPP,
+    incomplete download); the next action is a DATA action.
+  - `excluded_by_protocol`: excluded by a frozen protocol rule (e.g. DHMC-LUAD
+    minority class < 10). This is a protocol fact, not an infrastructure gap.
+- **Mapping** (historical vocabulary, superseded where a readiness state exists):
+  `VERIFIED` / `PARTIAL` / `UNVERIFIED` / `NON_PATHOBENCH`
+- **Preprocessing** (historical vocabulary, superseded where a readiness state
+  exists): `SUPPORTED` / `NEEDS_CZI_READER` / `NEEDS_DICOM_MAPPING`
   / `NEEDS_EXTRACTION` / `INCOMPLETE_DOWNLOAD`
 - **Evaluation tier**: `CORE` / `EXTENDED` / `AUXILIARY`
 
 ## 1. Core datasets (pathobench_core_v1 members)
 
 ### BRACS
+
+<!-- readiness:begin dataset=bracs -->
+- **readiness (registry v1, generated)**: `ready` -- slidelevel_coarse=`ready`, slidelevel_fine=`ready`. Source of truth: `configs/registry/pathobench_readiness_v1.csv`.
+<!-- readiness:end -->
 
 - **dataset_id**: `bracs` (`configs/registry/datasets.toml`)
 - **local source**: `datasets/downstream/wsi_level/bracs_v1/histoimage.na.icar.cnr.it/BRACS_WSI`
@@ -75,6 +91,10 @@ such and not silently upgraded to "verified" here.
 
 ### MUT-HET-RCC
 
+<!-- readiness:begin dataset=mut_het_rcc -->
+- **readiness (registry v1, generated)**: `ready` -- BAP1_mutation=`ready`, PBRM1_mutation=`ready`, SETD2_mutation=`ready`. Source of truth: `configs/registry/pathobench_readiness_v1.csv`.
+<!-- readiness:end -->
+
 - **dataset_id**: `mut_het_rcc`
 - **local source**: `datasets/downstream/wsi_level/mut_het_rcc_v1/wsi`
 - **raw format**: SVS
@@ -108,6 +128,10 @@ such and not silently upgraded to "verified" here.
 
 ### UCLA Lung
 
+<!-- readiness:begin dataset=ucla_lung -->
+- **readiness (registry v1, generated)**: `ready` -- progression_regression=`ready`. Source of truth: `configs/registry/pathobench_readiness_v1.csv`.
+<!-- readiness:end -->
+
 - **dataset_id**: `ucla_lung`
 - **local source**: `datasets/downstream/wsi_level/ucla_lung_v1/wsi`
 - **raw format**: **NDPI** (verified from `configs/registry/datasets.toml`
@@ -132,6 +156,10 @@ such and not silently upgraded to "verified" here.
 - **next action**: none for caching
 
 ### Valentino (VALENTINO .tif subcohort)
+
+<!-- readiness:begin dataset=valentino -->
+- **readiness (registry v1, generated)**: `mixed` -- OS_VALENTINO=`ready_for_gpu_extraction`, PFS_VALENTINO=`ready_for_gpu_extraction`, valentino_molecular_subtype=`excluded_by_protocol`, valentino_msi=`excluded_by_protocol`. Source of truth: `configs/registry/pathobench_readiness_v1.csv`.
+<!-- readiness:end -->
 
 - **dataset_id**: `valentino`
 - **local source**: `datasets/downstream/wsi_level/valentino_v1/wsi/VALENTINO`
@@ -181,6 +209,10 @@ such and not silently upgraded to "verified" here.
 ## 2. Extended datasets
 
 ### SURGEN (SR386) -- first-priority extension
+
+<!-- readiness:begin dataset=surgen_sr386 -->
+- **readiness (registry v1, generated)**: `ready_for_gpu_extraction` -- OS=`ready_for_gpu_extraction`, braf_mutant_binary=`ready_for_gpu_extraction`, died_within_5_years=`ready_for_gpu_extraction`, mmr_loss_binary=`ready_for_gpu_extraction`, ras_mutant_binary=`ready_for_gpu_extraction`. Source of truth: `configs/registry/pathobench_readiness_v1.csv`.
+<!-- readiness:end -->
 
 - **dataset_id**: `surgen_sr386`
 - **local source (canonical)**: `datasets/downstream/wsi_level/surgen_v1/wsi/SR386_WSIs`
@@ -248,20 +280,30 @@ such and not silently upgraded to "verified" here.
 
 ### Valentino BRAF subcohort
 
+<!-- readiness:begin dataset=valentino_braf_missoni -->
+- **readiness (registry v1, generated)**: `ready_for_gpu_extraction` -- braf_grading=`ready_for_gpu_extraction`, braf_lymphovas_invasion=`ready_for_gpu_extraction`, braf_mmr=`ready_for_gpu_extraction`, braf_synapto=`ready_for_gpu_extraction`, braf_tils=`ready_for_gpu_extraction`. Source of truth: `configs/registry/pathobench_readiness_v1.csv`.
+<!-- readiness:end -->
+
 - **dataset_id**: `valentino_braf_missoni` (raw_path covers both `BRAF/` and
   `MISSONI/` subfolders under `valentino_v1/wsi`; this entry covers `BRAF/` only)
 - **raw format**: CZI
-- **raw slide count**: 234 (prior-audit figure; `UNVERIFIED` in this pass)
+- **raw slide count**: 234 BRAF CZI files
 - **available tasks**: `braf_grading`, `braf_mmr`, `braf_tils`,
   `braf_synapto`, `braf_lymphovas_invasion` -- all newly registered
   (`pathobench_valentino_braf_*`)
-- **mapping**: `UNVERIFIED` per task -- no local audit artifact confirming
-  per-task coverage was found in this pass; registered with that status
-  recorded explicitly in each task's `notes`, not silently assumed complete
-- **preprocessing**: `NEEDS_CZI_READER` -- the CZI reader work item is shared
-  with SURGEN (same format); a reader built for SURGEN should be directly
-  reusable here, but neither exists yet
-- **blocker**: CZI reader (same as SURGEN)
+- **mapping (audit 2026-10-02)**: splits exist under `pathobench_v1/splits/crc_outcomes`
+  and map exactly by slide id to the 234 BRAF CZI files; case coverage 0.991-0.993
+- **unusable files**: 7 of the 349 CZI files (BRAF + MISSONI) are unusable: 6
+  truncated (`066_BF_PD_P1`, `075_BP_PD_M1`, `130_CM_PD_P1`, `294_MC_OMTO_M1`,
+  `652_GM_PD_P1` in BRAF; `106_MM_TO_M2` in MISSONI) and `182_FA_PD_P1` is an HTML
+  page, not a CZI. Only `652_GM_PD_P1` is in a split
+- **MPP**: 0.11 um/px per this catalog (unverified from the files)
+- **readiness state**: `ready_for_gpu_extraction` for all 5 BRAF tasks
+- **preprocessing**: same CZI constraints as SURGEN: `pylibCZIrw` is now installed
+  in `eaf_env` (2026-10-02); the tile-reading CZI path and `patch_size_level0`
+  geometry are being validated for SURGEN and apply identically here -- see the
+  SURGEN section once updated
+- **blocker** (historical, superseded): "CZI reader (same as SURGEN)"
 - **tier**: EXTENDED
 
 ### Valentino MISSONI subcohort
@@ -269,8 +311,10 @@ such and not silently upgraded to "verified" here.
 - **dataset_id**: not separately registered (falls under
   `valentino_braf_missoni`'s `MISSONI/` path)
 - **raw format**: CZI
-- **raw slide count**: 115 (prior-audit figure; `UNVERIFIED`)
-- **PathoBench mapping**: **none found locally** -- do not conflate with the
+- **raw slide count**: 115 (one file, `106_MM_TO_M2`, truncated and unusable;
+  audit 2026-10-02)
+- **PathoBench mapping**: **none** -- no split maps to the 115 MISSONI files
+  (verified 2026-10-02); MISSONI matters for no task. Do not conflate with the
   PathoBench Valentino tasks (`valentino_msi`/`OS_VALENTINO`/etc., which
   belong to the separate `valentino` dataset/`crc_outcomes` split family)
 - **mapping**: `NON_PATHOBENCH`
@@ -278,66 +322,124 @@ such and not silently upgraded to "verified" here.
 
 ### CPTAC extended DICOM cohorts (CPTAC_EXT)
 
+<!-- readiness:begin dataset=cptac_ccrcc -->
+- **readiness (registry v1, generated)**: `blocked_data` -- BAP1_mutation=`blocked_data`, Immune_class=`blocked_data`, OS=`blocked_data`, PBRM1_mutation=`blocked_data`, VHL_mutation=`blocked_data`. Source of truth: `configs/registry/pathobench_readiness_v1.csv`.
+<!-- readiness:end -->
+<!-- readiness:begin dataset=cptac_gbm -->
+- **readiness (registry v1, generated)**: `blocked_data` -- EGFR_mutation=`blocked_data`, Immune_class=`blocked_data`, TP53_mutation=`blocked_data`. Source of truth: `configs/registry/pathobench_readiness_v1.csv`.
+<!-- readiness:end -->
+<!-- readiness:begin dataset=cptac_hnscc -->
+- **readiness (registry v1, generated)**: `blocked_data` -- CASP8_mutation=`blocked_data`, Histologic_Grade=`blocked_data`, Immune_class=`blocked_data`, OS=`blocked_data`. Source of truth: `configs/registry/pathobench_readiness_v1.csv`.
+<!-- readiness:end -->
+<!-- readiness:begin dataset=cptac_ov -->
+- **readiness (registry v1, generated)**: `blocked_data` -- Immune_class=`blocked_data`. Source of truth: `configs/registry/pathobench_readiness_v1.csv`.
+<!-- readiness:end -->
+<!-- readiness:begin dataset=cptac_pda -->
+- **readiness (registry v1, generated)**: `blocked_data` -- Immune_class=`blocked_data`, OS=`blocked_data`, SMAD4_mutation=`blocked_data`. Source of truth: `configs/registry/pathobench_readiness_v1.csv`.
+<!-- readiness:end -->
+<!-- readiness:begin dataset=cptac_ucec -->
+- **readiness (registry v1, generated)**: `blocked_data` -- CTNNB1_mutation=`blocked_data`, Immune_class=`blocked_data`, PTEN_mutation=`blocked_data`. Source of truth: `configs/registry/pathobench_readiness_v1.csv`.
+<!-- readiness:end -->
+
 - **dataset_ids**: `cptac_ccrcc`, `cptac_gbm`, `cptac_hnsc`, `cptac_ov`,
   `cptac_pda`, `cptac_ucec` (all already declared in `datasets.toml`,
   `availability = "partial"`)
 - **local source**: `datasets/downstream/wsi_level/cptac_v1_ext/raw/cptac_*`
 - **raw format**: DICOM
-- **raw scale**: 20,587 DICOM instances total (prior-audit figure,
-  `UNVERIFIED` in this pass -- not re-counted)
-- **known patient/series-directory counts**: not independently re-derived in
-  this pass; any such counts from a prior local audit are **series-directory
-  PROXIES**, not verified physical-slide counts -- a DICOM series directory
-  does not necessarily equal one physical WSI 1:1 until the
-  instance -> physical-slide -> `ContainerIdentifier` chain is resolved
+- **header index (2026-10-02)**: full index of 20,587 instances / 3,296 tissue
+  series. MPP valid on all 3,296 series (~0.494 um/px; OV 0.2501)
+- **mapping (2026-10-02)**: ccRCC/GBM/HNSCC/PDA/UCEC map 100% of split slides by
+  exact id (split `slide_id` == `ContainerIdentifier`, `case_id` == `PatientID`).
+  This **CORRECTS** the earlier partial figures (e.g. ccRCC 122/245) which came
+  from probing only the first file of each series
+- **OV**: split `slide_id` = `PatientID`-`ContainerIdentifier`. The composite rule
+  `patient_id_plus_container_identifier` was **ACCEPTED on 2026-10-02 under a
+  Check-3 gate that was REVISED AFTER the first run**: the first run rejected it
+  because the gate required `SpecimenIdentifier` agreement, which identifies the
+  specimen/block and not the slide (58/160). The revised gate requires at least 2
+  independent fields at >= 0.99 (PatientID dir/header, StudyInstanceUID,
+  SeriesInstanceUID, intra-series uniformity: all 160/160). The revision was decided
+  after seeing the data and is recorded in the `cptac_ov_mapping_v2` provenance; the
+  rejected run is preserved. Result: 160/160 slides and 51/51 cases mapped; manifest
+  v2 carries `mapping_rule` on every row
+- **blocker (all 19 task rows, `blocked_data`)**: no DICOM SM decoder in the
+  pipeline. OpenSlide 4.0.1 opens one DICOM series, but `wsidicom` and JPEG2000
+  codecs are missing (114 jpeg2000 + 46 jpeg series among the 160 OV slides)
+- **frozen eligibility previews**: 10 tasks are secondary_low_power-class minority
+  (e.g. HNSCC CASP8, 11 cases); none excluded
+- **audit/manifests**: `results/audits/pathobench_readiness/{cptac_ext,cptac_ov_mapping,cptac_ov_mapping_v2}/`;
+  `$EAF_WSI_ROOT/manifests/pathobench_readiness_v1/cptac_ext/` and `.../v2/cptac_ov/`
 - **potential families/tasks**: `cptac_ccrcc_dhmc`/`OncoTreeCode`,
   `cptac_hnsc`, `cptac_pda`, `cptac_gbm`, `cptac_ov`, `cptac_ucec`, plus
   whatever OS/mutation/grade/immune endpoints exist in local PathoBench
   splits for these families -- **not enumerated exhaustively here** and
   **not registered as tasks** (see "Registration policy" below)
-- **mapping**: `PARTIAL`/`UNVERIFIED_SLIDE_ID` -- no slide-level verification
-  claimed
-- **preprocessing**: `NEEDS_DICOM_MAPPING`
-- **blocker**: DICOM header/manifest reconciliation
+- **mapping** (historical vocabulary): `PARTIAL`/`UNVERIFIED_SLIDE_ID` and
+  `NEEDS_DICOM_MAPPING` are superseded by the audit above; the header/manifest
+  reconciliation blocker is resolved
 - **tier**: EXTENDED
-- **next action**: parse DICOM metadata only first (no pixel reads) to
-  establish the chain DICOM instance -> physical WSI -> `ContainerIdentifier`/
-  slide identifier -> PathoBench `slide_id` -> `case_id`; do not attempt
-  slide-level scoring before this chain is verified
+- **next action**: add a DICOM SM decoder (with JPEG2000 support) to the pipeline;
+  until then all 19 rows stay `blocked_data`
 
 ### DHMC LUAD
 
+<!-- readiness:begin dataset=dhmc_luad -->
+- **readiness (registry v1, generated)**: `excluded_by_protocol` -- label=`excluded_by_protocol`. Source of truth: `configs/registry/pathobench_readiness_v1.csv`.
+<!-- readiness:end -->
+
 - **dataset_id**: `dhmc_luad`
 - **local source**: `datasets/downstream/wsi_level/dhmc_luad_v1`
-- **raw format**: `archive_zip`, 4 archive parts, **not extracted**
+- **raw format**: `archive_zip`, 4 archive parts; extracted 2026-10-02 (143 tif,
+  55.36 GB uncompressed, CRC32 verified) into
+  `$EAF_WSI_ROOT/datasets/downstream/wsi_level/dhmc_luad_v1/wsi_extracted/`;
+  pyramidal BigTIFF, OpenSlide reads 143/143
 - **PathoBench mapping**: `dhmc_luad/label` -- **5-class histological
   growth-pattern subtype** (Acinar / Lepidic / Micropapillary / Papillary /
   Solid). This is a nominal subtype label, **not an ordinal grading task** --
   do not describe it as grading anywhere downstream
-- **mapping**: `PARTIAL`/`UNVERIFIED_RAW_ID`
-- **preprocessing**: `NEEDS_EXTRACTION`
-- **blocker**: archives unextracted; member slide IDs not yet mapped to
-  PathoBench IDs
+- **MPP**: the embedded TIFF MPP is an unusable placeholder (1000 um/px); MPP is
+  taken from the vendor MetaData CSV (~0.5028 um/px, 20x). A first run with a bogus
+  MPP was superseded (kept as `*_superseded_bogus_mpp_run1`)
+- **mapping (2026-10-02)**: exact-id 143/143; 5 folds, each case tested once;
+  classes Acinar 59, Lepidic 19, Micropapillary 9, Papillary 5, Solid 51
+- **readiness state**: `excluded_by_protocol` -- the frozen rule (minority class
+  < 10) excludes it (Papillary 5, Micropapillary 9). This is a **PROTOCOL fact**
+  (frozen class threshold), **not an infrastructure gap**: data, mapping and reading
+  all work
+- **audit/manifests**: `results/audits/pathobench_readiness/dhmc_luad/`;
+  `$EAF_WSI_ROOT/manifests/pathobench_readiness_v1/dhmc_luad/`
 - **tier**: EXTENDED
-- **next action**: archive inventory first (`unzip -l`/equivalent read-only
-  listing against each of the 4 parts, if present on this machine) to map
-  member slide IDs to PathoBench `slide_id`s **before** extraction or any
-  compute; this pass did not have `$EAF_WSI_ROOT` mounted, so the listing
-  itself was not run here -- see "Not run in this pass" below
+- **next action**: none (excluded by protocol)
 
 ### DHMC CCRCC
 
+<!-- readiness:begin dataset=cptac_ccrcc_dhmc -->
+- **readiness (registry v1, generated)**: `blocked_data` -- OncoTreeCode=`blocked_data`. Source of truth: `configs/registry/pathobench_readiness_v1.csv`.
+<!-- readiness:end -->
+
 - **dataset_id**: `dhmc_ccrcc`
 - **local source**: `datasets/downstream/wsi_level/dhmc_ccrcc_v1`
-- **raw format**: `archive_zip`, 11 archive parts, **not extracted**
+- **raw format**: `archive_zip`, 11 archive parts (563 PNG members, 94.5 GB, md5
+  verified, deliberately **not extracted**)
 - **PathoBench mapping**: `cptac_ccrcc_dhmc/OncoTreeCode`
-- **mapping**: `PARTIAL`/`UNVERIFIED_RAW_ID`
-- **preprocessing**: `NEEDS_EXTRACTION`
-- **blocker**: same as DHMC LUAD -- archive inventory before extraction
+- **audit (2026-10-02)**: registry state `blocked_data`. All PNG are flat images
+  without pyramid or MPP. Of 871 split rows, 467 are DHMC PNGs (mapped 467/467 but
+  0 usable) and 404 are CPTAC C3L/C3N DICOM rows, of which 211 map to tissue
+  VOLUME series and 193 do not. Usable coverage 211/871 = 0.242 < 0.98. Subtype is
+  confounded with cohort (Cramer's V 0.315 over unique cases; all non-clear-cell
+  cases are DHMC). Outputs in `results/audits/pathobench_readiness/`
+  (see `docs/pathobench_readiness.md`).
+- **mapping** (historical vocabulary): `PARTIAL`/`UNVERIFIED_RAW_ID` superseded by
+  the audit above
 - **tier**: EXTENDED
-- **next action**: same as DHMC LUAD (archive-listing first)
+- **next action**: DATA -- obtain the original pyramidal DHMC WSIs with MPP; ~45.7 GB
+  estimated DICOM series for the 193 unmapped CPTAC rows
 
 ### PANDA
+
+<!-- readiness:begin dataset=panda -->
+- **readiness (registry v1, generated)**: `blocked_data` -- isup_grade=`blocked_data`. Source of truth: `configs/registry/pathobench_readiness_v1.csv`.
+<!-- readiness:end -->
 
 - **dataset_id**: `panda`
 - **local source**: `datasets/downstream/wsi_level/panda_v1/wsi`
@@ -358,14 +460,22 @@ such and not silently upgraded to "verified" here.
   7728 slides); completing only the test set ~26.5 GB. Manifest:
   `panda_missing_manifest.csv`.
 - **task type**: 6-class ISUP grade (0-5)
-- **status**: `INCOMPLETE_DOWNLOAD`
+- **readiness audit (2026-10-02)**: state `blocked_data`. Criteria C1, C2, C5, C6
+  fail, so the local subset is not usable even as exploratory. Manifests frozen in
+  `$EAF_WSI_ROOT/manifests/pathobench_readiness_v1/panda/`. A resumable, verified
+  downloader exists (`scripts/data/download_panda_resumable.py`; dry-run by default,
+  `--execute` required; **NOT executed**). Completing the full split is ~268 GB
+  (261-274); test only ~26.5 GB.
+- **status** (historical vocabulary): `INCOMPLETE_DOWNLOAD`
 - **mapping**: `PARTIAL` (subset only)
 - **tier**: `EXTENDED_PENDING_DATA`
 - **explicit rule**: the reduced local subset must **not** be included in
   `pathobench_core_v1` under any circumstances (partial-N would silently
   change the benchmark's statistical power/composition)
-- **next action**: complete the official 9555-slide download (only after SURGEN; needs the full split) before any
-  publication-grade evaluation; no task registered for PANDA in this pass
+- **next action** (DATA action, requires the full split): `python
+  scripts/data/download_panda_resumable.py --role test --execute`, then
+  `--role train --execute`, before any publication-grade evaluation; no task
+  registered for PANDA in this pass
 
 ## 3. Auxiliary (non-PathoBench) datasets
 
@@ -397,20 +507,24 @@ such and not silently upgraded to "verified" here.
 | UCLA Lung | CORE | NDPI | VERIFIED (112/112) | progression_regression | none; caches complete 112/112 (2026-09-30), panel-evaluated |
 | Valentino (.tif) | CORE / EXTENDED | TIF | VERIFIED (136-170/178-set) | valentino_msi, OS (core); molecular_subtype, PFS (ext) | survival evaluator NOT_READY (OS/PFS only); msi/molecular_subtype EXCLUDED from panel (minority < 10); msi + OS/PFS data-blocked by 2 slides; tile caches 177/178 |
 | SURGEN (SR386) | EXTENDED_HIGH_PRIORITY | CZI | exact-id 100% for all 5 tasks (2026-09-30 audit) | OS, died_within_5_years, braf/mmr/ras mutant | CZI reader not installed in runtime env; 4 truncated files; no cache |
-| Valentino BRAF | EXTENDED | CZI | UNVERIFIED | grading, mmr, tils, synapto, lymphovas_invasion | NEEDS_CZI_READER |
-| Valentino MISSONI | AUXILIARY | CZI | NON_PATHOBENCH | none | no task defined |
-| CPTAC_EXT (6 cohorts) | EXTENDED | DICOM | PARTIAL/UNVERIFIED_SLIDE_ID | ccrcc_dhmc, hnsc, pda, gbm, ov, ucec (not yet registered) | NEEDS_DICOM_MAPPING |
-| DHMC LUAD | EXTENDED | archive_zip | PARTIAL/UNVERIFIED_RAW_ID | growth-pattern subtype (5-class) | NEEDS_EXTRACTION |
-| DHMC CCRCC | EXTENDED | archive_zip | PARTIAL/UNVERIFIED_RAW_ID | cptac_ccrcc_dhmc/OncoTreeCode | NEEDS_EXTRACTION |
-| PANDA | EXTENDED_PENDING_DATA | TIFF | PARTIAL (1827/9555 official, 19.1%; audited 2026-09-30, not eligible) | isup_grade (6-class) | INCOMPLETE_DOWNLOAD |
+| Valentino BRAF | EXTENDED | CZI | VERIFIED exact slide id (234 BRAF CZI; audit 2026-10-02) | grading, mmr, tils, synapto, lymphovas_invasion | state `ready_for_gpu_extraction` (5/5 tasks); CZI tile-reading path pending (see SURGEN) |
+| Valentino MISSONI | AUXILIARY | CZI | NON_PATHOBENCH (no split maps to the 115 files) | none | not used by any task; not a readiness target |
+| CPTAC_EXT (6 cohorts) | EXTENDED | DICOM | VERIFIED exact id (ccRCC/GBM/HNSCC/PDA/UCEC 100%); OV composite rule accepted 2026-10-02 (160/160) | 19 task rows (ccrcc, gbm, hnscc, ov, pda, ucec) | state `blocked_data` (19/19): no DICOM SM decoder in the pipeline |
+| DHMC LUAD | EXTENDED | pyramidal BigTIFF (extracted) | VERIFIED exact id 143/143 | growth-pattern subtype (5-class) | state `excluded_by_protocol`: frozen minority<10 rule (Papillary 5, Micropapillary 9); a PROTOCOL fact, not an infrastructure gap |
+| DHMC CCRCC | EXTENDED | PNG in zips (not extracted) | 467/467 DHMC rows mapped but 0 usable; usable coverage 211/871 = 0.242 | cptac_ccrcc_dhmc/OncoTreeCode | state `blocked_data`: needs original pyramidal WSIs with MPP |
+| PANDA | EXTENDED_PENDING_DATA | TIFF | PARTIAL (1827/9555 official, 19.1%; audited 2026-09-30, not eligible) | isup_grade (6-class) | state `blocked_data`: download of 7728 official slides (~268 GB) not executed |
 | MULTISCANNER | AUXILIARY | unspecified | NON_PATHOBENCH | none defined | n/a |
 | COMET | AUXILIARY | NDPI | NON_PATHOBENCH | none defined | n/a |
 
-Other extension candidates (audited 2026-09-30, unchanged, not benchmarkable now):
-DHMC LUAD (raw zips not extracted; smallest class 5), DHMC ccRCC (PNG,
-cohort-confounded), CPTAC extended DICOM (mapping incomplete; slides mapping to
-tissue slides: ccRCC 122/245, GBM 119/243, HNSCC 142/256, OV 0/160, PDA 134/242,
-UCEC 52/93).
+Other extension candidates (registry states as of 2026-10-02, source of truth
+`configs/registry/pathobench_readiness_v1.csv`; none benchmarkable now):
+DHMC LUAD (`excluded_by_protocol`; extracted and mapped 143/143, but the frozen
+minority<10 rule excludes it -- a protocol fact, not an infrastructure gap), DHMC
+ccRCC (`blocked_data`; flat PNG without pyramid/MPP, cohort-confounded), CPTAC
+extended DICOM (`blocked_data`; mapping resolved, no DICOM SM decoder). The earlier
+2026-09-30 figures "ccRCC 122/245, GBM 119/243, HNSCC 142/256, OV 0/160, PDA 134/242,
+UCEC 52/93" are SUPERSEDED (they came from probing only the first file of each
+series); see the CPTAC_EXT section.
 
 ## 5. Representation reuse (dataset-level, not task-level)
 
@@ -462,7 +576,10 @@ Both tuples are byte-identical to their pre-existing values in
 
 ## 7. Not run in this pass
 
-(Historical, dated 2026-09-25: this describes the registry pass only. On 2026-09-30 the
+(HISTORICAL, dated 2026-09-25; superseded by the 2026-09-30 and 2026-10-02 audits
+recorded in the dataset sections above and by `docs/pathobench_readiness.md`. The
+statements below describe only the original registry pass, e.g. the DHMC archive
+listings were later run and the archives extracted/inventoried. On 2026-09-30 the
 CPU-only audits listed in the panel doc were run against the live store, and the
 caches for BRACS, MUT-HET-RCC, UCLA Lung were built; see the dataset sections above
 and `docs/pathobench_panel_v1.md`. Entries still marked `UNVERIFIED` above were not

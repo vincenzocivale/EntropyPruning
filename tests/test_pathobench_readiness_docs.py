@@ -51,3 +51,17 @@ def test_frozen_end_states():
     assert all(r["readiness"] == "excluded_by_protocol" for (d, t), r in by.items() if d in ("dhmc_luad",) or t in ("valentino_msi", "valentino_molecular_subtype"))
     assert all(r["readiness"] == "ready" for (d, t), r in by.items() if d in ("bracs", "mut_het_rcc", "ucla_lung"))
     assert not any(r["readiness"] == "ready_for_gpu_extraction" and not r["next_command"].strip() for r in by.values())
+
+
+def test_catalog_readiness_blocks_match_registry_snapshot():
+    """Registry <-> catalog consistency: every generated readiness block in the catalog equals the one rendered from the snapshot,
+    and every registry dataset is covered by a block."""
+    from src.wsi_pipeline import pathobench_readiness_registry as reg
+
+    text = (REPO / "docs" / "wsi_dataset_catalog.md").read_text()
+    blocks = reg.catalog_blocks(text)
+    rows = _rows()
+    assert blocks, "catalog has no readiness marker blocks"
+    for ds, body in blocks.items():
+        assert body == reg.render_catalog_block(ds, rows), f"catalog block for {ds} is stale (run build_pathobench_readiness.py)"
+    assert {r["dataset"] for r in rows} <= set(blocks), sorted({r["dataset"] for r in rows} - set(blocks))
