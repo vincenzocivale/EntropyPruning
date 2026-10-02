@@ -67,8 +67,16 @@ def _load_wsi_forecaster(checkpoint_path: Path, *, device: torch.device):
 
 
 def _load_pruned_titan(
-    pruned_checkpoint: Path, *, device: torch.device, hf_token: str | None
+    pruned_checkpoint: Path, *, device: torch.device, hf_token: str | None, patch_size_level0: int | None = None
 ) -> tuple[PrunedLoRATitanEncoder, dict]:
+    """Rebuild the pruned-TITAN student from its checkpoint.
+
+    ``patch_size_level0`` is an explicit, opt-in override of the checkpoint's value (default ``None`` = use
+    ``config["patch_size_level0"]``, falling back to 512, exactly as before). It is needed for cohorts whose TRIDENT
+    lattice step differs from the training geometry (e.g. SURGEN: 2048), where it must equal the teacher's value.
+    """
+    if patch_size_level0 is not None and int(patch_size_level0) <= 0:
+        raise ValueError(f"patch_size_level0 override must be positive (got {patch_size_level0})")
     from src.models.wsi.pruned_titan import PrunedLoRATitanEncoder
     from src.wsi_pipeline.wsi_models.titan import TitanAdapter
     payload = torch.load(pruned_checkpoint, map_location="cpu", weights_only=False)
@@ -83,7 +91,7 @@ def _load_pruned_titan(
         forecaster,
         prune_layer=int(config.get("prune_layer") if config.get("prune_layer") is not None else prune_layer),
         keep_ratio=float(config["keep_ratio"]),
-        patch_size_level0=int(config.get("patch_size_level0", 512)),
+        patch_size_level0=int(patch_size_level0) if patch_size_level0 is not None else int(config.get("patch_size_level0", 512)),
         lora_r=int(config.get("lora_r", 8)),
         lora_alpha=int(config.get("lora_alpha", 32)),
         lora_dropout=float(config.get("lora_dropout", 0.05)),
@@ -95,5 +103,8 @@ def _load_pruned_titan(
         "prune_layer": student.prune_layer,
         "keep_ratio": student.keep_ratio,
         "resolved_forecaster_checkpoint": str(forecaster_ckpt),
+        "patch_size_level0": int(student.patch_size_level0),
+        "patch_size_level0_checkpoint": int(config.get("patch_size_level0", 512)),
+        "patch_size_level0_overridden": patch_size_level0 is not None,
     }
     return student, meta

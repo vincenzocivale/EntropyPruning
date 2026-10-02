@@ -49,6 +49,31 @@ def resolve_representation(variant: str) -> dict:
     return {"variant": variant, **reps[variant]}
 
 
+def check_full_cache_patch_size(full_root: Path, cohorts, used: int, max_slides: int = 3) -> list[str]:
+    """Warn when a Full teacher cache records a ``patch_size_level0`` that differs from the student's value.
+
+    Teacher caches written by cache_wsi_teacher.py currently do NOT record the value; then a note (not an error)
+    is returned. Only the first ``max_slides`` slides per cohort are inspected (metadata.json only).
+    """
+    out: list[str] = []
+    for cohort in cohorts:
+        d = Path(full_root) / cohort
+        if not d.is_dir():
+            d = Path(full_root)
+        seen = set()
+        for p in sorted(d.glob("*.npyd"))[:max_slides]:
+            try:
+                v = json.loads((p / "metadata.json").read_text()).get("patch_size_level0")
+            except (OSError, ValueError):
+                continue
+            seen.add(v)
+        if seen == {None} or not seen:
+            out.append(f"{cohort}: Full teacher cache does not record patch_size_level0; ensure the teacher used {used}")
+        elif seen - {used}:
+            out.append(f"{cohort}: Full teacher cache patch_size_level0={sorted(map(str, seen))} differs from student {used}")
+    return out
+
+
 def _utc() -> str:
     return time.strftime("%FT%TZ", time.gmtime())
 
@@ -156,6 +181,9 @@ def main(argv=None) -> int:
     ap.add_argument("--max-tiles", type=int, default=0, help="0 = no cap (OOM guard for shared GPUs: skip larger bags, recorded)")
     ap.add_argument("--limit", type=int, default=0, help="debug: first N slides per cohort")
     ap.add_argument("--hf-token", default=None)
+    ap.add_argument("--patch-size-level0", type=int, default=None,
+                    help="opt-in override of the student's patch_size_level0 (default: the checkpoint's value, 512). "
+                         "Must equal the Full teacher's value for cohorts whose TRIDENT lattice step differs (SURGEN: 2048).")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--audit-only", action="store_true", help="only run the Full<->EAF 1:1 audit")
     args = ap.parse_args(argv)
@@ -198,7 +226,14 @@ def main(argv=None) -> int:
     fc_sha = sha256_file(fc_path)
 
     device = torch.device(args.device)
-    student, meta = _load_pruned_titan(ckpt, device=device, hf_token=args.hf_token)
+    load_kwargs = {} if args.patch_size_level0 is None else {"patch_size_level0": int(args.patch_size_level0)}
+    student, meta = _load_pruned_titan(ckpt, device=device, hf_token=args.hf_token, **load_kwargs)
+    psl0_used = int(getattr(student, "patch_size_level0", meta.get("patch_size_level0", 512)))
+    if args.patch_size_level0 is not None and psl0_used != int(args.patch_size_level0):
+        raise RuntimeError(f"student patch_size_level0={psl0_used} != requested {args.patch_size_level0}")
+    psl0_warnings = check_full_cache_patch_size(full_root, cohorts, psl0_used)
+    for w in psl0_warnings:
+        print(f"WARNING: {w}", file=sys.stderr)
     out_root.mkdir(parents=True, exist_ok=True)
     prov_path = out_root / "export_provenance.json"
     provenance = {
@@ -209,6 +244,8 @@ def main(argv=None) -> int:
         "wsi_forecaster_checkpoint": {"path": str(fc_path), "sha256": fc_sha},
         "tile_source_layer": rep.get("tile_source_layer"), "tile_keep_ratio": rep.get("tile_keep_ratio"),
         "wsi_prune_layer": meta.get("prune_layer"), "wsi_keep_ratio": meta.get("keep_ratio"),
+        "patch_size_level0_used": psl0_used, "patch_size_level0_override": args.patch_size_level0,
+        "patch_size_level0_warnings": psl0_warnings,
         "student_meta": meta, "tile_root": str(tile_root), "full_root": str(full_root), "out_root": str(out_root),
         "started": _utc(), "finished": None, "counts_per_cohort": cohort_counts(tile_root, out_root, cohorts),
     }
@@ -251,7 +288,7 @@ def main(argv=None) -> int:
                 raise RuntimeError(f"non-finite EAF embedding for {cohort}/{sid}")
             write_wsi_output_record(dst, WSIOutputRecord(slide_id=sid, slide_embedding=emb, metadata={
                 "complete": True, "schema": SCHEMA, "representation": rep["variant"], "n_tiles": int(len(tiles)),
-                "wsi_checkpoint_sha256": sha}), storage_dtype="float32")
+                "wsi_checkpoint_sha256": sha, "patch_size_level0_used": psl0_used}), storage_dtype="float32")
             n_new += 1
             if (i + 1) % 100 == 0:
                 print(f"{cohort}: {i + 1}/{len(slides)} ({time.time() - t0:.0f}s)", flush=True)

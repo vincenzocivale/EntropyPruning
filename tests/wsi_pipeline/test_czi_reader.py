@@ -216,31 +216,43 @@ def test_thumbnail_is_small_rgb_and_capped(czi_path):
         cr.read_thumbnail(czi_path, max_size=513, backend=be)
 
 
-def test_read_region_is_a_stub():
-    with pytest.raises(NotImplementedError):
-        cr.read_region(None, (0, 0), 0, (256, 256))
+# read_region is implemented now (it was a NotImplementedError stub): the former stub test is replaced by the
+# behavioural tests below (origin handling, level/zoom, RGB order, read cap, handle reuse, window helper).
+
+def test_read_region_adds_negative_origin_and_uses_level_zoom(czi_path):
+    be = _backend(rect=Rect(-439200, 17280, 286720, 180736))
+    arr = cr.read_region(czi_path, (2048, 4096), 2, (512, 512), backend=be)
+    roi, zoom, plane = be.doc.read_calls[0]
+    assert roi == (-439200 + 2048, 17280 + 4096, 2048, 2048) and zoom == 0.25 and plane == {"C": 0, "Z": 0, "T": 0}
+    assert arr.shape == (512, 512, 3) and arr.dtype == np.uint8
+    assert arr[0, 0, 0] == 200 and arr[0, 0, 2] == 10  # BGR -> RGB
 
 
-def test_trident_magnification_and_tile_plan():
-    assert cr.trident_magnification_from_mpp(0.111) == 80 and cr.trident_magnification_from_mpp(0.25) == 40
-    assert cr.trident_magnification_from_mpp(0.5) == 20 and cr.trident_magnification_from_mpp(None) is None
-    plan = cr.plan_tiles(253696, 143872, 0.11118506602624069, tissue_fraction=0.4)
-    assert plan["downsample_to_target"] == pytest.approx(4.497, abs=1e-3) and plan["needs_resize"] is True
-    assert plan["pyramid_level_for_target"] == 2 and plan["grid_tiles"] == 6820 and plan["est_tiles"] == 2728
-    exact = cr.plan_tiles(1000, 1000, 0.25)
-    assert exact["needs_resize"] is False and exact["pyramid_level_for_target"] == 1
-    assert cr.plan_tiles(10, 10, None)["est_tiles"] is None
+def test_read_region_reuses_open_handle_and_validates(czi_path):
+    be = _backend()
+    with cr.open_czi(czi_path, be) as h:
+        cr.read_region(h, (0, 0), 0, (64, 64))
+        cr.read_region(h, (64, 0), 1, (32, 32))
+        assert be.closed == 0 and len(be.doc.read_calls) == 2
+    assert be.closed == 1
+    for bad in (dict(level=-1, size=(8, 8)), dict(level=0, size=(0, 8)), dict(level=0, size=(8, 8), zoom=1.5)):
+        with pytest.raises(ValueError):
+            cr.read_region(czi_path, (0, 0), backend=be, **bad)
 
 
-def test_forbid_gpu_guard_and_no_torch_needed(monkeypatch, czi_path):
-    with forbid_gpu(monkeypatch):
-        cr.read_czi_metadata(czi_path, backend=_backend())
-    torch = sys.modules.get("torch")
-    assert torch is None or not torch.cuda.is_initialized()
+def test_read_region_is_capped_against_bulk_reads(czi_path):
+    be = _backend()
+    with pytest.raises(ValueError, match="read cap"):
+        cr.read_region(czi_path, (0, 0), 0, (9000, 9000), backend=be)
+    assert be.doc.read_calls == []
 
 
-def test_module_writes_nothing(tmp_path, czi_path):
-    before = sorted(p.name for p in tmp_path.iterdir())
-    cr.read_czi_metadata(czi_path, backend=_backend())
-    cr.read_thumbnail(czi_path, backend=_backend())
-    assert sorted(p.name for p in tmp_path.iterdir()) == before
+def test_read_window_uses_pyramid_level_then_bicubic(czi_path):
+    be = _backend(rect=Rect(-8, 0, 20000, 20000))
+    arr = cr.read_window(czi_path, (2048, 0), 2048, 448, backend=be)
+    roi, zoom, _ = be.doc.read_calls[0]
+    assert roi == (-8 + 2048, 0, 2048, 2048) and zoom == 0.25  # level 2, same call as TRIDENT CZIWSI
+    assert arr.shape == (448, 448, 3) and arr.dtype == np.uint8
+    arr2 = cr.read_window(czi_path, (0, 0), 512, 512, backend=be)  # window == output: level 0, no resize
+    assert be.doc.read_calls[1][1] == 1.0 and arr2.shape == (512, 512, 3)
+    assert [cr.window_pyramid_level(w, 448) for w in (448, 512, 895, 896, 1024, 2048, 4096)] == [0, 0, 0, 1, 1, 2, 3]

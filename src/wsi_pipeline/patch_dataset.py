@@ -54,8 +54,17 @@ class OpenSlideCoordinateDataset(Dataset):
     def __len__(self) -> int:
         return int(self.coords.shape[0])
 
+    def _is_czi(self) -> bool:
+        return self.wsi_path.suffix.lower() == ".czi"
+
     def _get_slide(self):
-        if self._slide is None:
+        if self._slide is None and self._is_czi():
+            # Zeiss CZI (SURGEN): OpenSlide cannot decode JPEG XR; use the repo's pylibCZIrw reader. Coordinates
+            # are TRIDENT level-0 coords (relative to the CZI bounding rectangle) -- the origin is added there.
+            from . import czi_reader
+
+            self._slide = czi_reader.open_czi(self.wsi_path)
+        elif self._slide is None:
             import openslide
 
             self._slide = openslide.OpenSlide(str(self.wsi_path))
@@ -66,6 +75,11 @@ class OpenSlideCoordinateDataset(Dataset):
     def __getitem__(self, index: int) -> tuple[torch.Tensor, torch.Tensor]:
         x, y = (int(v) for v in self.coords[index, :2])
         slide = self._get_slide()
+        if self._is_czi():
+            from . import czi_reader
+
+            arr = czi_reader.read_window(slide, (x, y), self.patch_size_level0, self.output_size)
+            return self.transform(Image.fromarray(arr)), torch.tensor([x, y], dtype=torch.int64)
         image = slide.read_region((x, y), 0, (self.patch_size_level0, self.patch_size_level0)).convert("RGB")
         if image.size != (self.output_size, self.output_size):
             image = image.resize((self.output_size, self.output_size), Image.Resampling.BICUBIC)
@@ -75,7 +89,7 @@ class OpenSlideCoordinateDataset(Dataset):
         slide = getattr(self, "_slide", None)
         if slide is not None:
             try:
-                slide.close()
+                slide.close()  # openslide handle or czi_reader.CziDocument
             except Exception:
                 pass
 

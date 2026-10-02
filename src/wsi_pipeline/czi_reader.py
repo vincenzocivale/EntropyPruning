@@ -5,10 +5,10 @@ Design constraints (CPU-only audit workflow):
 * NO torch import and NO hard dependency on a CZI library. The backend (``pylibCZIrw``) is imported
   lazily on first use; ``import src.wsi_pipeline.czi_reader`` always works and a missing backend
   raises :class:`CziBackendUnavailable` (an ``ImportError``) with the install hint.
-* Metadata-only by default. The single pixel-reading helper is :func:`read_thumbnail`, hard-capped
+* Metadata-only by default. The pixel-reading helpers are :func:`read_thumbnail`, hard-capped
   at ``MAX_THUMBNAIL_PX`` pixels on the long side, decoded from the lowest pyramid resolution
-  (``zoom = max_px / max(w, h)``). :func:`read_region` is a *stub*: tile extraction is not
-  implemented here on purpose.
+  (``zoom = max_px / max(w, h)``). :func:`read_region` reads ONE explicit region (capped at
+  ``MAX_REGION_LEVEL0_PIXELS``); there is no bulk/tile-extraction helper here on purpose.
 * The backend is duck-typed (``open_czi(path)`` context manager with ``total_bounding_rectangle``,
   ``scenes_bounding_rectangle``, ``pixel_types``, ``metadata``, ``enumerate_subblocks``, ``read``),
   so tests can inject a fake through :func:`set_backend`.
@@ -371,13 +371,99 @@ def read_thumbnail(source: "str | os.PathLike | CziDocument", max_size: int = MA
     return arr[:, :, ::-1].copy()  # pylibCZIrw returns BGR
 
 
-def read_region(*args, **kwargs):
-    """Future interface ``read_region(handle, location, level, size)`` -- intentionally NOT implemented.
+# Hard cap on the level-0 area a single read may cover (guards against accidental bulk reads): 8192 x 8192 px.
+MAX_REGION_LEVEL0_PIXELS = 8192 * 8192
 
-    Tile extraction is a separate, GPU-adjacent pipeline stage. TRIDENT's native ``CZIWSI`` backend
-    (trident/wsi_objects/CZIWSI.py) already provides it for the real run.
+
+def _to_rgb_uint8(arr):
+    import numpy as np
+
+    arr = np.asarray(arr)
+    if arr.ndim == 2:
+        arr = np.repeat(arr[:, :, None], 3, axis=2)
+    elif arr.ndim == 3 and arr.shape[2] == 1:
+        arr = np.repeat(arr, 3, axis=2)
+    arr = arr[:, :, :3]
+    if arr.dtype != np.uint8:
+        arr = np.clip(arr, 0, 255).astype(np.uint8)
+    return arr[:, :, ::-1].copy()  # pylibCZIrw returns BGR
+
+
+def read_region(source: "str | os.PathLike | CziDocument", location: Sequence[int], level: int, size: Sequence[int], *,
+                zoom: float | None = None, backend: Any = None):
+    """Read ONE region as an RGB uint8 array (H, W, 3); mirrors TRIDENT ``CZIWSI.read_region``.
+
+    * ``location`` = (x, y) in TRIDENT level-0 coordinates, i.e. RELATIVE to the CZI total bounding rectangle
+      (which can have a negative origin, e.g. SURGEN x0 = -439200): the origin (x0, y0) is added here.
+    * ``level`` = synthetic power-of-two TRIDENT level (downsample ``2**level``); ``size`` = (w, h) in pixels AT
+      THAT LEVEL, so the level-0 ROI is ``ceil(size * 2**level)`` and the library is asked for ``zoom = 1/2**level``
+      (served from the stored pyramid sub-blocks, no full-resolution decode).
+    * ``zoom`` overrides the default ``1/2**level`` (used by :func:`read_window` to hit an exact output size).
+    * Reading is capped at ``MAX_REGION_LEVEL0_PIXELS`` level-0 pixels (no accidental bulk reads).
+    Background pixels (holes in the mosaic) are black, like TRIDENT.
     """
-    raise NotImplementedError("read_region is a stub: region/tile extraction is out of scope for the CPU-only audit")
+    level = int(level)
+    if level < 0:
+        raise ValueError(f"level must be >= 0 (got {level})")
+    w, h = int(size[0]), int(size[1])
+    if w <= 0 or h <= 0:
+        raise ValueError(f"Invalid size={tuple(size)}")
+    ds = float(2 ** level)
+    roi_w, roi_h = int(-(-w * ds // 1)), int(-(-h * ds // 1))
+    if roi_w * roi_h > MAX_REGION_LEVEL0_PIXELS:
+        raise ValueError(f"region of {roi_w}x{roi_h} level-0 px exceeds the {MAX_REGION_LEVEL0_PIXELS}-px read cap")
+    z = float(zoom) if zoom is not None else 1.0 / ds
+    if not 0.0 < z <= 1.0:
+        raise ValueError(f"zoom must be in (0, 1] (got {z})")
+    own = not isinstance(source, CziDocument)
+    handle = open_czi(source, backend) if own else source
+    try:
+        rect = handle.doc.total_bounding_rectangle
+        roi = (int(rect.x) + int(location[0]), int(rect.y) + int(location[1]), roi_w, roi_h)
+        arr = handle.doc.read(roi=roi, zoom=z, plane={"C": 0, "Z": 0, "T": 0})
+    finally:
+        if own:
+            handle.close()
+    return _to_rgb_uint8(arr)
+
+
+def window_pyramid_level(window_px: int, output_size: int) -> int:
+    """Deepest synthetic pyramid level whose read of the window still has >= ``output_size`` px per side."""
+    level = 0
+    while int(window_px) // (2 ** (level + 1)) >= int(output_size):
+        level += 1
+    return level
+
+
+def read_window(source: "str | os.PathLike | CziDocument", location: Sequence[int], window_px: int, output_size: int, *,
+                backend: Any = None):
+    """Level-0 ``window_px`` x ``window_px`` window at TRIDENT coords ``location`` delivered at ``output_size`` px.
+
+    CZI counterpart of ``OpenSlideCoordinateDataset``'s "read window, BICUBIC-resize to the encoder input".
+    Implementation choice (validated by ``scripts/evaluation/validate_surgen_czi_read.py``): read the window from the
+    deepest stored pyramid level that still has >= ``output_size`` px (SURGEN 2048 -> level 2, 512 px, exactly TRIDENT's
+    own ``CZIWSI.read_region`` call, zoom 1/4; 16x fewer pixels than a level-0 decode) and finish with PIL BICUBIC to
+    ``output_size``. This reproduces the image TRIDENT's patch-encoder flow sees (512 -> 448). A full-resolution decode
+    + BICUBIC differs slightly because the scanner pyramid is not an exact decimation of level 0 (quantified in the
+    validation report); a direct ``zoom = output/window`` library read was rejected (it failed the declared
+    tolerance against TRIDENT's flow in the first validation run).
+    """
+    window_px, output_size = int(window_px), int(output_size)
+    if window_px <= 0 or output_size <= 0:
+        raise ValueError("window_px and output_size must be positive")
+    level = window_pyramid_level(window_px, output_size)
+    side = -(-window_px // (2 ** level))
+    arr = read_region(source, location, level, (side, side), backend=backend)
+    if arr.shape[0] != output_size or arr.shape[1] != output_size:
+        arr = _np_resize(arr, output_size)
+    return arr
+
+
+def _np_resize(arr, size: int):
+    import numpy as np
+    from PIL import Image
+
+    return np.asarray(Image.fromarray(arr).resize((size, size), Image.Resampling.BICUBIC))
 
 
 # ------------------------------------------------------------------- tile / scale planning (no I/O)
