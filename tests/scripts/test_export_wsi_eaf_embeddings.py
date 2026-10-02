@@ -94,3 +94,14 @@ def test_sha_mismatch_aborts_before_inference(tmp_path, monkeypatch):
         mod.main(["--dataset-key", "cptac_v1", "--cohorts", "CPTAC-X"])
     assert len(called) == 1
     assert not (tmp_path / "caches/wsi_eaf").exists()  # nothing written before verification
+
+
+def test_skip_reason_only_for_known_model_limitations():
+    f = mod.skip_reason_for_exception
+    assert f(ValueError("Multiple input tiles occupy the same TITAN grid cell"), 500) == "duplicate_titan_grid_cell"
+    assert f(IndexError("index 0 is out of bounds"), 1) == "degenerate_single_tile_slide"
+    assert f(IndexError("index 0 is out of bounds"), 0) == "degenerate_single_tile_slide"
+    # never swallow unrelated failures
+    assert f(IndexError("index 5 is out of bounds"), 400) is None
+    assert f(ValueError("something else"), 1) is None
+    assert f(RuntimeError("CUDA out of memory"), 1) is None

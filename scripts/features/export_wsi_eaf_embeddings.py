@@ -57,6 +57,17 @@ def _npyd_slides(d: Path) -> set[str]:
     return {p.stem for p in d.glob("*.npyd") if (p / "metadata.json").is_file()} if d.is_dir() else set()
 
 
+def skip_reason_for_exception(exc: BaseException, n_tiles: int):
+    """Reason code if ``exc`` is a KNOWN, recordable limitation of the frozen model on this slide, else None
+    (the caller re-raises). Known: several tiles in one TITAN grid cell (ValueError); a degenerate slide with at
+    most one tile that makes the model index an empty selection (IndexError). Anything else is never swallowed."""
+    if isinstance(exc, ValueError) and "same TITAN grid cell" in str(exc):
+        return "duplicate_titan_grid_cell"
+    if isinstance(exc, IndexError) and n_tiles <= 1:
+        return "degenerate_single_tile_slide"
+    return None
+
+
 def list_slides(tile_root: Path, cohort: str) -> list[str]:
     return sorted(_npyd_slides(tile_root / cohort))
 
@@ -227,13 +238,13 @@ def main(argv=None) -> int:
             try:
                 with torch.no_grad():
                     emb = student(torch.from_numpy(tiles).float().to(device), torch.from_numpy(coords).long().to(device))
-            except ValueError as exc:
-                # Frozen model limitation (must not be altered): several tiles share one TITAN grid cell.
-                # Recorded explicitly, never silently dropped; evaluators pair Full/EAF on the intersection.
-                if "same TITAN grid cell" not in str(exc):
+            except (ValueError, IndexError) as exc:
+                # Frozen model limitations (must not be altered), recorded explicitly, never silently dropped;
+                # evaluators pair Full/EAF on the intersection.
+                reason = skip_reason_for_exception(exc, int(len(tiles)))
+                if reason is None:
                     raise
-                skipped.append({"cohort": cohort, "slide_id": sid, "n_tiles": int(len(tiles)),
-                                "reason": "duplicate_titan_grid_cell"})
+                skipped.append({"cohort": cohort, "slide_id": sid, "n_tiles": int(len(tiles)), "reason": reason})
                 continue
             emb = emb.detach().float().cpu().numpy().reshape(-1)
             if not np.isfinite(emb).all():
