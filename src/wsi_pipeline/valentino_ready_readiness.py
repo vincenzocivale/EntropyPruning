@@ -38,7 +38,9 @@ MIN_MINORITY_PRIMARY = 20
 MIN_EVENTS_EXCLUDED_BELOW = 20
 MIN_EVENTS_PRIMARY = 40
 VALENTINO_NEXT_COMMAND = ("python scripts/features/export_wsi_eaf_embeddings.py --dataset-key valentino_v1 "
-                          "--variant eaf_final --cohorts '' --device cuda:0")
+                          "--variant eaf_final --cohorts '' --device cuda:0   # keep the default patch_size_level0 (512): it must match "
+                          "the existing Full TITAN cache, which was computed with 512 although the TRIDENT window is 2048 (4x sparse grid; "
+                          "see results/audits/surgen_patch_geometry); changing only the EAF arm would break Full<->EAF pairing")
 DEFAULT_BYTES_PER_TILE = 3112.5   # measured on bracs_v1 (see surgen_readiness); labelled estimate only
 TITAN_BYTES_PER_TILE = 717.0
 CZI_MAGIC = b"ZISRAWFILE"
@@ -706,9 +708,9 @@ BRAF_NEXT_COMMAND = (
     "conda activate eaf_env && python -m pip install pylibCZIrw==6.1.0 && python scripts/features/wsi_preprocess.py --trident-repo "
     "${TRIDENT_REPO:?set TRIDENT_REPO to your TRIDENT checkout} --wsi-dir $EAF_WSI_ROOT/datasets/downstream/wsi_level/valentino_v1/wsi/BRAF --job-dir "
     "$EAF_WSI_ROOT/datasets/downstream/wsi_level/valentino_braf_v1/artifacts/trident --stages seg --segmenter grandqc --mag 20 "
-    "--patch-size 512 --overlap 0 && (then coords, `scripts/eaf.py cache tile` full+pruned, `cache_wsi_teacher.py`, and "
-    "`export_wsi_eaf_embeddings.py --dataset-key valentino_braf_v1 --variant eaf_final --cohorts '' --device cuda:0`, same sequence as "
-    "SURGEN in scripts/runs/run_pathobench_core_precompute.sh)")
+    "--patch-size 512 --overlap 0 && (then coords, `scripts/eaf.py cache tile` full+pruned [CZI read path validated for SURGEN], `cache_wsi_teacher.py --patch-size-level0 2048`, and "
+    "`export_wsi_eaf_embeddings.py --dataset-key valentino_braf_v1 --variant eaf_final --cohorts '' --device cuda:0 --patch-size-level0 2048`, "
+    "same sequence as SURGEN; the 2048 window assumes MPP~0.11 (UNVERIFIED for these files: run audit_surgen_patch_geometry-style check first))")
 
 
 # ------------------------------------------------------------------------------------------------ orchestrator

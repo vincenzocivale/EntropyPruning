@@ -341,18 +341,23 @@ def gpu_commands(n_slides: int, wsi_rel: str = "datasets/downstream/wsi_level/su
         f"--pruned-adapter-ckpt {W}/checkpoints/frozen/conch15_titan/tile_eaf/src02_keep15/best.pt --prune-layer 2 --keep-ratio 0.15 "
         f"--input-mag 20 --patch-size 512 --stride 512 --input-mpp 0.5 --storage-dtype float16 --dataset {CACHE_KEY} --num-workers 8",
         f"python scripts/features/cache_wsi_teacher.py --tile-cache-dir {W}/caches/tile_eaf/{CACHE_KEY}/conch_v15 "
-        f"--output-dir {W}/caches/wsi_eaf/{CACHE_KEY}/titan --model titan --storage-dtype float16 --patch-size-level0 512",
-        f"python scripts/features/export_wsi_eaf_embeddings.py --dataset-key {CACHE_KEY} --variant eaf_final --cohorts '' --device cuda:0",
+        f"--output-dir {W}/caches/wsi_eaf/{CACHE_KEY}/titan --model titan --storage-dtype float16 --patch-size-level0 2048",
+        f"python scripts/features/export_wsi_eaf_embeddings.py --dataset-key {CACHE_KEY} --variant eaf_final --cohorts '' --device cuda:0 --patch-size-level0 2048",
     ]
 
 
 GPU_UNDETERMINED_NOTES = (
-    "next_command flags copied verbatim from scripts/runs/run_pathobench_core_precompute.sh; NOT determinable from the repo: "
-    "(a) the segmenter for CZI H&E (grandqc chosen per the script's rule for datasets not yet started; HEST is the "
-    "fallback retry, never validated on CZI); (b) --patch-size-level0 for TITAN: the reference passes 512 for every cohort, "
-    "but SURGEN's level-0 window for a 20x tile is ~2302 px (0.5/0.1112*512) -- check cache_wsi_teacher/TITAN grid handling "
-    "before trusting the Full-TITAN cache; (c) TRIDENT CZI throughput/seg wall time on 20-56 Gpx slides is unmeasured; "
-    "(d) the pruned (Tile-EAF) checkpoint sha256 gate of the reference script (verify-sha256 f5144983...) is not repeated here"
+    "GEOMETRY VERIFIED on CPU 2026-10-02 (results/audits/surgen_patch_geometry/, surgen_czi_read_validation/): TRIDENT buckets "
+    "these slides as 80x, window 2048 px at level 0 (lattice step 2048, h5 patch_size_level0=2048, read at pyramid level 2 with no "
+    "resize); TITAN's grid is contiguous only with --patch-size-level0 2048 (the reference value 512 would give a 4x sparse grid), so "
+    "BOTH the Full teacher and the EAF exporter use 2048; effective FOV 227.8 um (-11% vs 256 um; Valentino has the same convention). "
+    "CZI tile reading: OpenSlide cannot open these CZI (JPEG XR); the tile-cache step now reads them via pylibCZIrw (validated "
+    "pixel-exact vs TRIDENT CZIWSI on 9 real windows). Run `python scripts/evaluation/smoke_czi_runtime.py` first. "
+    "STILL NOT DETERMINABLE from the repo/CPU: (a) the segmenter for CZI H&E (grandqc per the reference script's rule; HEST is "
+    "the fallback retry, never validated on CZI); (b) CONCH/TITAN behaviour at the -11% FOV and the contiguous 2048 grid vs the "
+    "512 training geometry (needs a model run); (c) TRIDENT CZI throughput/seg wall time on 20-56 Gpx slides is unmeasured and "
+    "multi-worker use of a per-worker CZI handle was not load-tested; (d) the Tile-EAF checkpoint sha256 gate of the reference "
+    "script (verify-sha256 f5144983...) is not repeated here"
 )
 
 

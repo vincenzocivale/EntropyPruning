@@ -15,7 +15,8 @@ from pathlib import Path
 
 from src.wsi_pipeline import pathobench_readiness as pr
 
-DEFAULT_DIRS = ("surgen", "dhmc_luad", "dhmc_ccrcc", "cptac_ext", "panda", "valentino_ready")
+# surgen_v2 / valentino_ready_v2 supersede surgen / valentino_ready (geometry verdict + corrected next commands; manifests byte-identical)
+DEFAULT_DIRS = ("surgen_v2", "dhmc_luad", "dhmc_ccrcc", "cptac_ext", "panda", "valentino_ready_v2")
 _TRIDENT_RE = re.compile(r"/[^\s'\"]*?/TRIDENT(?=[\s'\"]|$)")
 
 

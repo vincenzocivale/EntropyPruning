@@ -32,13 +32,16 @@ from src.wsi_pipeline import valentino_ready_readiness as vr  # noqa: E402
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--root", default=os.environ.get("EAF_WSI_ROOT"))
+    ap.add_argument("--out-audit", default=None, help="NEW audit dir (default results/audits/pathobench_readiness/valentino_ready)")
+    ap.add_argument("--out-manifest", default=None, help="NEW manifest dir (default manifests/pathobench_readiness_v1/valentino_ready)")
     args = ap.parse_args(argv)
     if not args.root:
         raise SystemExit("EAF_WSI_ROOT is not set")
     repo = Path(__file__).resolve().parents[2]
     with open(repo / "configs/registry/representations.toml", "rb") as fh:
         rep = tomllib.load(fh)["representations"]["src01_keep15"]
-    res = vr.build_all(args.root, expected_wsi_sha=rep["wsi_eaf_checkpoint_sha256"], expected_tile_sha=rep["tile_eaf_checkpoint_sha256"])
+    res = vr.build_all(args.root, expected_wsi_sha=rep["wsi_eaf_checkpoint_sha256"], expected_tile_sha=rep["tile_eaf_checkpoint_sha256"],
+                       out_audit=args.out_audit, out_manifest=args.out_manifest)
     print(json.dumps(res["complete"], indent=2))
     for r in res["task_rows"]:
         print(f"{r['dataset']:24s} {r['task']:34s} {r['readiness']:26s} cov={r['coverage']} {r['blocker'][:110]}")

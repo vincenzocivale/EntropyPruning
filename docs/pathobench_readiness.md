@@ -24,10 +24,10 @@ Final states (no others exist):
 | dhmc_luad | `excluded_by_protocol` | bigtiff_pyramidal | 143 / 143 | 1.0 | # APPLIES ONLY IF the frozen protocol is amended (task is excluded_by_protocol). Needs a GPU; add a DATASETS entry 'dhmc_luad_v1\|dhmc_luad\… |
 | mut_het_rcc | `ready` | svs |  / 1307 | 1.0 |  |
 | panda | `blocked_data` | tiff |  / 2032 | 0.19121 | python scripts/data/download_panda_resumable.py --role test --execute && python scripts/data/download_panda_resumable.py --role train --exec… |
-| surgen_sr386 | `ready_for_gpu_extraction` | czi | 423 / 427 | 0.98972 | export EAF_WSI_ROOT=$EAF_WSI_ROOT PYTHONPATH=$PWD && conda activate eaf_env && python -m pip install pylibCZIrw==6.1.0 && mkdir -p $EAF_WSI_… |
+| surgen_sr386 | `ready_for_gpu_extraction` | czi | 423 / 427 | 0.98972 | export PYTHONPATH=$PWD && conda activate eaf_env   # EAF_WSI_ROOT must already be set && python -m pip install pylibCZIrw==6.1.0 && mkdir -p… |
 | ucla_lung | `ready` | ndpi |  / 112 | 1.0 |  |
-| valentino | `ready_for_gpu_extraction` | tif |  / 178 | 0.9883 | python scripts/features/export_wsi_eaf_embeddings.py --dataset-key valentino_v1 --variant eaf_final --cohorts '' --device cuda:0 |
-| valentino_braf_missoni | `ready_for_gpu_extraction` | czi | 342 / 349 | 0.9923 | conda activate eaf_env && python -m pip install pylibCZIrw==6.1.0 && python scripts/features/wsi_preprocess.py --trident-repo $TRIDENT_REPO … |
+| valentino | `ready_for_gpu_extraction` | tif |  / 178 | 0.9883 | python scripts/features/export_wsi_eaf_embeddings.py --dataset-key valentino_v1 --variant eaf_final --cohorts '' --device cuda:0   # keep th… |
+| valentino_braf_missoni | `ready_for_gpu_extraction` | czi | 342 / 349 | 0.9923 | conda activate eaf_env && python -m pip install pylibCZIrw==6.1.0 && python scripts/features/wsi_preprocess.py --trident-repo ${TRIDENT_REPO… |
 
 ## Tasks
 
