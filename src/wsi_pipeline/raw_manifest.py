@@ -28,6 +28,7 @@ _FORMAT_EXTENSIONS = {
     "svs": ".svs",
     "ndpi": ".ndpi",
     "tif": ".tif",
+    "czi": ".czi",  # SURGEN (Zeiss CZI); enumerated by filename only, never opened here
 }
 
 

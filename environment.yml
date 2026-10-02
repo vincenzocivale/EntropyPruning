@@ -293,6 +293,8 @@ dependencies:
       - pydotplus==2.0.2
       - pyfaidx==0.8.1.4
       - pygments==2.19.1
+      # CZI support (SURGEN); needed by TRIDENT CZIWSI
+      - pylibCZIrw==6.1.0
       - pyliftover==0.4.1
       - pynndescent==0.5.13
       - pyogrio==0.12.1

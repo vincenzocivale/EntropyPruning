@@ -55,3 +55,31 @@ def test_cptac_manifest_uses_existing_slide_manifest_not_dicom_crawl(tmp_path: P
     assert by_id["slideA"].file_exists is True
     assert by_id["slideB"].file_exists is False
     assert by_id["slideA"].case_id == "C3N-0001"
+
+
+def test_czi_raw_format_is_enumerated_from_filenames_only(tmp_path: Path) -> None:
+    root = tmp_path / "wsi_root"
+    raw_dir = root / "raw" / "SR386_WSIs"
+    raw_dir.mkdir(parents=True)
+    for name in ["SR386_40X_HE_T072_01.czi", "SR386_40X_HE_T001_01.czi"]:
+        (raw_dir / name).write_bytes(b"not a real czi")  # never opened: only stat()
+    (raw_dir / "notes.txt").write_bytes(b"ignored")
+    dataset = mr.DatasetSpec(
+        dataset_id="surgen_sr386", source_family="surgen", role="downstream",
+        raw_path="raw/SR386_WSIs", raw_format="czi", cancer_type="colorectal", availability="available",
+    )
+    records = build_raw_manifest(dataset, StoreLayout.from_root(root))
+    assert [r.raw_slide_id for r in records] == ["SR386_40X_HE_T001_01", "SR386_40X_HE_T072_01"]  # sorted, stem ids (zeros kept)
+    assert all(r.raw_format == "czi" and r.file_exists and r.file_size == 14 for r in records)
+
+
+def test_other_formats_unchanged_by_czi_support(tmp_path: Path) -> None:
+    from src.wsi_pipeline.raw_manifest import _FORMAT_EXTENSIONS
+
+    assert _FORMAT_EXTENSIONS == {"svs": ".svs", "ndpi": ".ndpi", "tif": ".tif", "czi": ".czi"}
+    root = tmp_path / "wsi_root"
+    (root / "raw" / "x").mkdir(parents=True)
+    (root / "raw" / "x" / "a.czi").write_bytes(b"x")
+    ds = mr.DatasetSpec(dataset_id="d", source_family="other", role="downstream", raw_path="raw/x",
+                        raw_format="svs", cancer_type="X", availability="available")
+    assert build_raw_manifest(ds, StoreLayout.from_root(root)) == []  # a .czi is not picked up as .svs
