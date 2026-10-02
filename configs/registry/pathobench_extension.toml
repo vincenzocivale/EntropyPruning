@@ -1,0 +1,190 @@
+version = 1
+# Frozen EXTENSION benchmark `pathobench_extension_v1` -- Full (CONCH v1.5 + TITAN) vs frozen EAF (src01_keep15).
+#
+# Same protocol as the CLOSED panel `pathobench_panel_v1` (configs/registry/pathobench_panel.toml, never edited):
+# official k=all.tsv splits only, strict linear probe, slides mean-pooled per case identically for Full and EAF,
+# case-clustered paired bootstrap with ONE shared draw (2000 replicates), delta = EAF - Full, same eligibility
+# thresholds, survival through pathobench_survival.run_survival_task (seeds 42 43 44). Only the TASKS differ.
+#
+# Membership and thresholds are fixed BEFORE any downstream performance exists; changing them -> pathobench_extension_v2.
+# Each experiment runs ONE group (`--group`): valentino_surv | surgen | valentino_braf.
+#
+# Survival targets are the (event, days) columns of the split file (`OS_VALENTINO_event` / `OS_VALENTINO_days`,
+# analogously PFS). The integer `OS_VALENTINO` / `PFS_VALENTINO` column is a display bucket and is NEVER a target.
+#
+# SURGEN: the split `case_id` lost its leading zeros for ids < 100 (`3` instead of `003`). Rows are joined to the
+# SURGEN readiness manifest on slide_id (exact) and the manifest case_id is used; a split slide that is absent from the
+# manifest is unmappable and is recorded in dropped_slides.csv (never guessed).
+#
+# SURGEN OS has 144 deaths and 0 censored (selected on event): detected automatically (0 censored among analysed cases)
+# -> tier `secondary_exploratory`, status `survival_uncensored_selected_on_event`, never in a primary macro. In
+# paired_deltas.csv / task_results.csv such a task carries eligibility `secondary_low_power` (the only non-primary value
+# make_pathobench_main_table.py can display, with a dagger and outside the macro row); the real tier is in
+# pathobench_audit.csv (eligibility), extension_task_status.csv, run_provenance.json and RUN_COMPLETE.json.
+
+[panel]
+panel_id = "pathobench_extension_v1"
+frozen_at = "2026-10-02"
+splits_subdir = "datasets/downstream/wsi_level/pathobench_v1/splits"
+baseline = "full"
+representation = "eaf_keep15"
+n_bootstrap = 2000
+bootstrap_seed = 42
+classification_seed = 42
+survival_seeds = [42, 43, 44]
+min_cache_coverage = 0.98
+threshold = 0.5
+description = "PathoBench extension: Valentino OS/PFS, SURGEN (4 classification + OS), Valentino-BRAF (5 tasks); Full vs EAF keep15, official splits."
+
+[eligibility.classification]
+min_minority_cases_excluded_below = 10
+min_minority_cases_primary = 20
+[eligibility.survival]
+min_events_excluded_below = 20
+min_events_primary = 40
+
+[extension]
+status_uncensored = "survival_uncensored_selected_on_event"
+tier_exploratory = "secondary_exploratory"
+# value written to paired_deltas.csv / task_results.csv for an exploratory task (builder-compatible, dagger, no macro)
+builder_eligibility_exploratory = "secondary_low_power"
+
+[representations.full]
+subdir = "titan"
+description = "Full CONCH v1.5 tiles -> full TITAN slide embedding"
+[representations.eaf_keep15]
+subdir = "src01_keep15"
+registry_id = "src01_keep15"
+description = "EAF tile encoder (src02_keep15) -> EAF WSI encoder (src01_keep15), pruned 15%"
+
+[datasets.valentino]
+cache_key = "valentino_v1"
+split_dataset = "crc_outcomes"
+manifest_dir = "manifests/pathobench_readiness_v1/valentino_ready_v2"
+manifest_pattern = "valentino__{task}__task_manifest.csv"
+[datasets.valentino_braf]
+cache_key = "valentino_braf_v1"
+split_dataset = "crc_outcomes"
+manifest_dir = "manifests/pathobench_readiness_v1/valentino_ready_v2"
+manifest_pattern = "valentino_braf_missoni__{task}__task_manifest.csv"
+[datasets.surgen_sr386]
+cache_key = "surgen_v1"
+split_dataset = "sr386_"
+manifest_dir = "manifests/pathobench_readiness_v1/surgen_v2"
+manifest_pattern = "surgen_{task}_manifest.csv"
+excluded_slides_file = "surgen_excluded_slides.csv"
+case_id_from_manifest = true
+
+[groups.valentino_surv]
+tasks = ["valentino/OS_VALENTINO", "valentino/PFS_VALENTINO"]
+[groups.surgen]
+tasks = ["surgen_sr386/braf_mutant_binary", "surgen_sr386/mmr_loss_binary", "surgen_sr386/ras_mutant_binary",
+         "surgen_sr386/died_within_5_years", "surgen_sr386/OS"]
+[groups.valentino_braf]
+tasks = ["valentino_braf/braf_grading", "valentino_braf/braf_mmr", "valentino_braf/braf_tils",
+         "valentino_braf/braf_synapto", "valentino_braf/braf_lymphovas_invasion"]
+
+# ---- group valentino_surv -------------------------------------------------------------------------------------
+[[tasks]]
+dataset = "valentino"
+split_task = "OS_VALENTINO"
+registry_task_id = "pathobench_valentino_os"
+family = "survival"
+expected_type = "survival"
+sample_unit = "case"
+event_col = "OS_VALENTINO_event"
+time_col = "OS_VALENTINO_days"
+
+[[tasks]]
+dataset = "valentino"
+split_task = "PFS_VALENTINO"
+registry_task_id = "pathobench_valentino_pfs"
+family = "survival"
+expected_type = "survival"
+sample_unit = "case"
+event_col = "PFS_VALENTINO_event"
+time_col = "PFS_VALENTINO_days"
+
+# ---- group surgen ---------------------------------------------------------------------------------------------
+[[tasks]]
+dataset = "surgen_sr386"
+split_task = "braf_mutant_binary"
+registry_task_id = "pathobench_surgen_braf"
+family = "molecular"
+expected_type = "binary_classification"
+sample_unit = "case"
+
+[[tasks]]
+dataset = "surgen_sr386"
+split_task = "mmr_loss_binary"
+registry_task_id = "pathobench_surgen_mmr"
+family = "molecular"
+expected_type = "binary_classification"
+sample_unit = "case"
+
+[[tasks]]
+dataset = "surgen_sr386"
+split_task = "ras_mutant_binary"
+registry_task_id = "pathobench_surgen_ras"
+family = "molecular"
+expected_type = "binary_classification"
+sample_unit = "case"
+
+[[tasks]]
+dataset = "surgen_sr386"
+split_task = "died_within_5_years"
+registry_task_id = "pathobench_surgen_died_within_5_years"
+family = "progression_outcome"
+expected_type = "binary_classification"
+sample_unit = "case"
+
+[[tasks]]
+dataset = "surgen_sr386"
+split_task = "OS"
+registry_task_id = "pathobench_surgen_os"
+family = "survival"
+expected_type = "survival"
+sample_unit = "case"
+event_col = "OS_event"
+time_col = "OS_days"
+
+# ---- group valentino_braf -------------------------------------------------------------------------------------
+[[tasks]]
+dataset = "valentino_braf"
+split_task = "braf_grading"
+registry_task_id = "pathobench_valentino_braf_grading"
+family = "morphology"
+expected_type = "multiclass_classification"
+sample_unit = "case"
+
+[[tasks]]
+dataset = "valentino_braf"
+split_task = "braf_mmr"
+registry_task_id = "pathobench_valentino_braf_mmr"
+family = "molecular"
+expected_type = "binary_classification"
+sample_unit = "case"
+
+[[tasks]]
+dataset = "valentino_braf"
+split_task = "braf_tils"
+registry_task_id = "pathobench_valentino_braf_tils"
+family = "morphology"
+expected_type = "binary_classification"
+sample_unit = "case"
+
+[[tasks]]
+dataset = "valentino_braf"
+split_task = "braf_synapto"
+registry_task_id = "pathobench_valentino_braf_synapto"
+family = "molecular"
+expected_type = "binary_classification"
+sample_unit = "case"
+
+[[tasks]]
+dataset = "valentino_braf"
+split_task = "braf_lymphovas_invasion"
+registry_task_id = "pathobench_valentino_braf_lymphovas_invasion"
+family = "morphology"
+expected_type = "binary_classification"
+sample_unit = "case"
