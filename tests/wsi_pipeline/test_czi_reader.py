@@ -118,7 +118,15 @@ def test_module_imports_without_backend_and_without_torch(monkeypatch):
             raise ImportError("blocked for test")
         return real_import(name, *a, **k)
 
+    real_import_module = importlib.import_module
+
+    def _no_czi_module(name, *a, **k):
+        if name.startswith("pylibCZIrw"):
+            raise ImportError("blocked for test")
+        return real_import_module(name, *a, **k)
+
     monkeypatch.setattr(builtins, "__import__", _no_czi)
+    monkeypatch.setattr(importlib, "import_module", _no_czi_module)  # the reader loads its backend lazily through this
     monkeypatch.delitem(sys.modules, "pylibCZIrw", raising=False)
     monkeypatch.delitem(sys.modules, "pylibCZIrw.czi", raising=False)
     mod = importlib.reload(cr)  # import must succeed with the library blocked

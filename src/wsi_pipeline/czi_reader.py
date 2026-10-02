@@ -24,7 +24,7 @@ import struct
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
-INSTALL_HINT = "pip install pylibCZIrw  (isolated venv; do NOT install into eaf_env without approval)"
+INSTALL_HINT = "python -m pip install pylibCZIrw==6.1.0  (pinned in environment.yml; installed in eaf_env 2026-10-02)"
 MAX_THUMBNAIL_PX = 512
 _BACKEND_OVERRIDE: Any = None
 _ATTACHMENT_ROLES = {"thumbnail": "thumbnail", "label": "label", "slidepreview": "macro"}
