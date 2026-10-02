@@ -225,6 +225,10 @@ def main(argv=None) -> int:
     fc_path = Path(fc_path)
     fc_sha = sha256_file(fc_path)
 
+    if str(args.device).startswith("cuda"):
+        from src.wsi_pipeline.gpu_lock import guard_current_process_for_cuda  # at most one project GPU job at a time
+
+        print("gpu guard:", guard_current_process_for_cuda(), flush=True)
     device = torch.device(args.device)
     load_kwargs = {} if args.patch_size_level0 is None else {"patch_size_level0": int(args.patch_size_level0)}
     student, meta = _load_pruned_titan(ckpt, device=device, hf_token=args.hf_token, **load_kwargs)
