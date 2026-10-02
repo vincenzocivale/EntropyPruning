@@ -167,3 +167,12 @@ contributions and should not be over-interpreted.
    slides `0004-029`, `0004-020`).
 4. Other candidates (DHMC LUAD, DHMC ccRCC, CPTAC extended DICOM) are audited and not
    benchmarkable; see `docs/wsi_dataset_catalog.md`.
+
+## Readiness registry (updated 2026-10-02)
+
+The per-dataset readiness (CPU-only infrastructure audit) is now unified in
+[`pathobench_readiness.md`](pathobench_readiness.md) and `configs/registry/pathobench_readiness_v1.csv`
+(four final states: `ready`, `ready_for_gpu_extraction`, `blocked_data`, `excluded_by_protocol`). It supersedes the
+earlier "blocked" statements about SURGEN in this document: SURGEN is `ready_for_gpu_extraction` (423/427 CZI readable;
+4 truncated files excluded, coverage >= 0.989 per task), PANDA is `blocked_data`, DHMC-LUAD is `excluded_by_protocol`,
+DHMC-ccRCC and the CPTAC-extended cohorts are `blocked_data`. The frozen panel `pathobench_panel_v1` itself is unchanged.
