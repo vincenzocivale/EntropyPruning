@@ -231,9 +231,12 @@ such and not silently upgraded to "verified" here.
     `UNVERIFIED`
 - **mapping**: PARTIAL overall (VERIFIED for OS only; UNVERIFIED for the
   other four -- do not conflate "same namespace" with "individually confirmed")
-- **preprocessing**: `NEEDS_CZI_READER` -- CZI is unsupported by the current
-  EAF preprocessing stack
-- **representation-cache status**: none (2026-09-30); blocked upstream of caching
+- **preprocessing**: `SUPPORTED` since 2026-10-02 (historical value `NEEDS_CZI_READER`): `pylibCZIrw==6.1.0` is
+  installed in `eaf_env` and pinned in `environment.yml`; `raw_manifest` handles `.czi`; the tile-cache step reads CZI
+  through `czi_reader.read_region`/`read_window` (validated pixel-exact vs TRIDENT `CZIWSI` on 9 real windows,
+  `results/audits/surgen_czi_read_validation/`)
+- **representation-cache status**: none (no Full and no EAF cache yet); the state is `ready_for_gpu_extraction`, see the
+  generated registry block above
 - **readiness audit (2026-09-30, CPU-only)**: `results/audits/surgen_readiness/`
   (manifest `surgen_extraction_manifest.csv`). CZI reader
   `src/wsi_pipeline/czi_reader.py` (pylibCZIrw 6.1.0, lazy optional import; NOT
@@ -241,10 +244,15 @@ such and not silently upgraded to "verified" here.
   numpy pillow lxml`). Opens 423/427 raw CZI; 4 truncated downloads (T072, T075,
   T079, T091; T091 is also in OS) need re-download. All slides 40x, ~0.1112
   um/px, Bgr24, 2.9-56 Gpx, 8-10 pyramid levels; 1.78 TB raw. TRIDENT already
-  supports CZI natively (`CZIWSI`, pylibCZIrw). Minimal changes still needed
-  (NOT done): install pylibCZIrw in the runtime env, add `"czi"` to
-  `raw_manifest._FORMAT_EXTENSIONS`, same recipe (`--mag 20 --patch-size 512`;
-  20x needs downsample ~4.497, TRIDENT reads level 2 and resizes ~1.124).
+  supports CZI natively (`CZIWSI`, pylibCZIrw). Done 2026-10-02: pylibCZIrw installed + pinned in `eaf_env`,
+  `"czi"` added to `raw_manifest._FORMAT_EXTENSIONS`, CPU smoke
+  `scripts/evaluation/smoke_czi_runtime.py` (5 real slides: width/height/origin/MPP identical to TRIDENT `CZIWSI`).
+  **Geometry verdict (2026-10-02, `results/audits/surgen_patch_geometry/`)**: TRIDENT buckets these slides as 80x, so the
+  window is 2048 px at level 0 (read at pyramid level 2, no resize; effective 0.445 um/px, FOV 227.8 um = -11% vs 256 um,
+  the same convention as Valentino); the earlier statement "20x needs ~4.497 + resize 1.124" was the nominal calculation,
+  not what TRIDENT does. The reference command's `--patch-size-level0 512` is WRONG for SURGEN: TITAN's grid is contiguous
+  only with **2048** (512 would give a 4x sparse grid), so the Full teacher AND the EAF exporter (`--patch-size-level0 2048`)
+  must use 2048. OpenSlide cannot open these CZI (JPEG XR): the tile-cache step has a pylibCZIrw branch (validated).
 - **mapping (updated 2026-09-30)**: exact-id 100% for all 5 tasks. 5-fold, each
   case tested once. N: braf 388 cases (0:346, 1:42), mmr 389 (0:359, 1:30), ras
   389 (0:251, 1:138), died_within_5_years 387 (0:242, 1:145), OS 144 (all
@@ -264,19 +272,19 @@ such and not silently upgraded to "verified" here.
 - **cost estimates (not measured)**: ~1.04 M tiles, ~3.2 GB CONCH cache, ~1.9 h
   CONCH GPU time for 423 slides; segmentation/decode time unmeasured and likely
   dominant.
-- **blocker**: CZI ingestion not wired into the runtime env (see minimal changes)
+- **blocker**: none on the CPU side (2026-10-02). Open points that need a GPU/model run: segmenter choice for CZI H&E
+  (grandqc per the reference script; HEST fallback, neither validated on CZI), CONCH/TITAN behaviour at the -11% FOV and the
+  contiguous 2048 grid vs the 512 training geometry, TRIDENT wall time on 20-56 Gpx slides, multi-worker load of a per-worker
+  CZI handle. The 4 truncated files (T072, T075, T079, T091) are excluded from the manifests (coverage >= 0.989 per task).
 - **tier**: **EXTENDED_HIGH_PRIORITY**
-- **reason for priority**: one preprocessing integration (a CZI reader)
-  unlocks five endpoints on the same 427-slide WSI corpus -- OS,
-  died_within_5_years, braf_mutant_binary, mmr_loss_binary, ras_mutant_binary
-  all reuse one dataset representation once it exists
-- **next action** (documentation only -- do not implement here): implement
-  and validate CZI ingestion (tile/coordinate extraction) while explicitly
-  preserving the canonical MPP and tile-coordinate semantics the rest of the
-  pipeline assumes (i.e. the CZI reader must produce coordinates/MPP in the
-  same convention `StoreLayout`/tile caches already use for SVS/NDPI/TIF, not
-  a CZI-native convention); then re-verify raw<->PathoBench mapping for the
-  four UNVERIFIED tasks the same way OS was verified
+- **reason for priority**: one preprocessing integration (a CZI reader, now done) unlocks five endpoints on the same
+  427-slide WSI corpus -- OS, died_within_5_years, braf_mutant_binary, mmr_loss_binary, ras_mutant_binary all reuse one
+  dataset representation once it exists
+- **next action**: run `python scripts/evaluation/smoke_czi_runtime.py`, then the GPU sequence in the registry row
+  (`surgen_next_commands.sh` under `results/audits/pathobench_readiness/surgen_v2/`): TRIDENT seg+coords, `eaf.py cache tile` full +
+  pruned (now with the CZI read branch), `cache_wsi_teacher.py ... --patch-size-level0 2048`,
+  `export_wsi_eaf_embeddings.py --dataset-key surgen_v1 ... --patch-size-level0 2048`. Optional data action: re-download the 4
+  truncated files (~21.4 GB, BioStudies S-BIAD1285, resumable) to restore full coverage.
 
 ### Valentino BRAF subcohort
 
