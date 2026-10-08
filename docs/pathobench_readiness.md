@@ -26,7 +26,7 @@ Final states (no others exist):
 | panda | `blocked_data` | tiff |  / 2032 | 0.19121 | python scripts/data/download_panda_resumable.py --role test --execute && python scripts/data/download_panda_resumable.py --role train --exec… |
 | surgen_sr386 | `ready_for_gpu_extraction` | czi | 423 / 427 | 0.98972 | export PYTHONPATH=$PWD && conda activate eaf_env   # EAF_WSI_ROOT must already be set && python -m pip install pylibCZIrw==6.1.0 && mkdir -p… |
 | ucla_lung | `ready` | ndpi |  / 112 | 1.0 |  |
-| valentino | `ready_for_gpu_extraction` | tif |  / 178 | 0.9883 | python scripts/features/export_wsi_eaf_embeddings.py --dataset-key valentino_v1 --variant eaf_final --cohorts '' --device cuda:0   # keep th… |
+| valentino | `ready` | tif |  / 178 | 0.9883 |  |
 | valentino_braf_missoni | `ready_for_gpu_extraction` | czi | 342 / 349 | 0.9923 | conda activate eaf_env && python -m pip install pylibCZIrw==6.1.0 && python scripts/features/wsi_preprocess.py --trident-repo ${TRIDENT_REPO… |
 
 ## Tasks
@@ -66,8 +66,8 @@ Final states (no others exist):
 | surgen_sr386 | mmr_loss_binary | `ready_for_gpu_extraction` | 385 / 389 | 0.98972 |  |
 | surgen_sr386 | ras_mutant_binary | `ready_for_gpu_extraction` | 385 / 389 | 0.98972 |  |
 | ucla_lung | progression_regression | `ready` | 112 / 112 | 1.0 |  |
-| valentino | OS_VALENTINO | `ready_for_gpu_extraction` | 170 / 170 | 0.9882 |  |
-| valentino | PFS_VALENTINO | `ready_for_gpu_extraction` | 170 / 170 | 0.9882 |  |
+| valentino | OS_VALENTINO | `ready` | 170 / 170 | 0.9882 |  |
+| valentino | PFS_VALENTINO | `ready` | 170 / 170 | 0.9882 |  |
 | valentino | valentino_molecular_subtype | `excluded_by_protocol` | 96 / 96 | 1.0 | minority class 9 < 10 unique test cases (frozen rule, unchanged) |
 | valentino | valentino_msi | `excluded_by_protocol` | 136 / 136 | 0.9853 | minority class 5 < 10 unique test cases (frozen rule, unchanged); additionally 2 slides block the split: 0004-020 1-tile slide: frozen TITAN crashed i… |
 | valentino_braf_missoni | braf_grading | `ready_for_gpu_extraction` | 133 / 134 | 0.9925 |  |
@@ -78,7 +78,7 @@ Final states (no others exist):
 
 ## Counts (tasks)
 
-- `ready`: 6
-- `ready_for_gpu_extraction`: 12
+- `ready`: 8
+- `ready_for_gpu_extraction`: 10
 - `blocked_data`: 21
 - `excluded_by_protocol`: 3

@@ -43,10 +43,11 @@ STATUS_UNCENSORED = "survival_uncensored_selected_on_event"
 R_GROUP = "unknown_task_group"
 R_UNMAPPED = "slide_not_in_readiness_manifest"
 R_UNLABELLED = "unlabelled_split_row"
+R_INVALID_TIME = "invalid_survival_time"
 R_EXCLUDED_READINESS = "readiness_excluded_slide"
 
 DROPPED_FIELDS = ("dataset", "task", "slide_id", "case_id", "in_full_cache", "in_eaf_cache", "reason", "detail", "task_status")
-STATUS_FIELDS = ("group", "dataset", "task", "family", "task_type", "tier", "status", "readiness", "blocker")
+STATUS_FIELDS = ("group", "dataset", "task", "family", "task_type", "tier", "status", "readiness", "blocker", "n_dropped_invalid_time")
 
 
 class ExtensionError(pp.PanelError):
@@ -184,6 +185,7 @@ class ExtPlan(pp.TaskPlan):
     manifest: ManifestInfo = field(default_factory=ManifestInfo)
     dropped: list[dict] = field(default_factory=list)
     case_from_manifest: bool = False
+    invalid: np.ndarray | None = None      # survival rows with non-finite / <= 0 time or non-binary event (excluded, counted)
 
 
 def zero_censoring(tbl: pp.SampleTable) -> bool:
@@ -208,7 +210,9 @@ def _dropped_rows(plan: ExtPlan) -> list[dict]:
         if paired[i]:
             continue
         sid = s.slide_ids[i]
-        if not plan.labelled[i]:
+        if plan.invalid is not None and plan.invalid[i]:
+            reason = R_INVALID_TIME
+        elif not plan.labelled[i]:
             reason = R_UNLABELLED
         elif not plan.mapped[i]:
             reason = R_EXCLUDED_READINESS if sid in plan.manifest.excluded else R_UNMAPPED
@@ -216,6 +220,8 @@ def _dropped_rows(plan: ExtPlan) -> list[dict]:
             f, e = bool(plan.have_full[i]), bool(plan.have_eaf[i])
             reason = ("missing_full_and_eaf_cache" if not f and not e else "missing_full_cache" if not f else "missing_eaf_cache")
         detail = []
+        if reason == R_INVALID_TIME:
+            detail.append(f"time={s.time[i]} event={s.event[i]}")
         mrow = plan.manifest.rows.get(sid)
         if mrow and (mrow.get("problem") or "").strip():
             detail.append(mrow["problem"].strip())
@@ -272,6 +278,13 @@ def plan_ext_task(task: pp.PanelTask, ec: ExtensionConfig, data_root: Path, *, p
                          for i in range(split.n_rows)])
     have = {rep: np.array([bool(mapped[i]) and probe(rep, task.dataset, s) for i, s in enumerate(split.slide_ids)]) for rep in cfg.rep_names}
     rep_a, rep_b = cfg.rep_names
+    plan.invalid = np.zeros(split.n_rows, bool)
+    if surv:
+        plan.invalid = np.array([not (math.isfinite(split.time[i]) and split.time[i] > 0 and split.event[i] in (0.0, 1.0)) for i in range(split.n_rows)])
+        labelled = ~plan.invalid
+        if plan.invalid.any():
+            plan.notes.append(f"n_dropped_invalid_time={int(plan.invalid.sum())} (time non-finite or <= 0, or event not in {{0,1}}): removed before "
+                              "event counts / eligibility, never imputed; official folds otherwise unchanged")
     plan.labelled, plan.mapped, plan.have_full, plan.have_eaf = labelled, mapped, have[rep_a], have[rep_b]
     n_lab = int(labelled.sum())
     paired = have[rep_a] & have[rep_b] & labelled
@@ -452,7 +465,8 @@ def _run(ec, plans, group, out_dir, data_root, res, n_bootstrap, seeds, load_emb
         dropped_all += [{**d, "task_status": "run" if ok else "excluded"} for d in p.dropped]
         status_rows.append({"group": group, "dataset": p.task.dataset, "task": p.task.split_task, "family": p.task.family,
                             "task_type": p.task_type, "tier": p.eligibility if ok else "excluded", "status": p.status,
-                            "readiness": "ran" if ok else "excluded", "blocker": "" if ok else p.blocker})
+                            "readiness": "ran" if ok else "excluded", "blocker": "" if ok else p.blocker,
+                            "n_dropped_invalid_time": int(p.invalid.sum()) if p.invalid is not None else 0})
     if not ran:
         raise pp.PanelError("no task ran (all excluded at run time)")
     split_ok = all(r["official_split_used"] and r["no_random_split"] for r in out.split_audit)
@@ -475,6 +489,9 @@ def _run(ec, plans, group, out_dir, data_root, res, n_bootstrap, seeds, load_emb
     kept_slides = {d: sorted({s for p in ran if p.task.dataset == d for sl in p.table.slide_ids for s in sl}) for d in datasets}
     geometry = {d: read_geometry(res(rep_b, d), kept_slides[d]) for d in datasets}
     exploratory = [p.task.task_id for p in ran if p.status]
+    deviations = [{"task": p.task.task_id, "reason": "non_positive_survival_time", "n_cases_dropped": int(p.invalid.sum()),
+                   "case_ids": [p.split.case_ids[i] for i in np.flatnonzero(p.invalid)]}
+                  for p in ran if p.invalid is not None and p.invalid.any()]
     prov = {
         "schema": "eaf.pathobench_extension_run.v1", "panel_id": cfg.panel_id, "group": group, "git_sha": eb.git_sha(), "command": command,
         "config_path": cfg.path, "config_sha256": cfg.config_sha256, "representation_a": rep_a, "representation_b": rep_b,
@@ -500,7 +517,7 @@ def _run(ec, plans, group, out_dir, data_root, res, n_bootstrap, seeds, load_emb
         "n_dropped_slides": {p.task.task_id: len(p.dropped) for p in final},
         "checkpoint_sha256": {rep: eb.checkpoint_hashes(cfg.rep_registry_id.get(rep) or None) for rep in (rep_a, rep_b)},
         "task_tiers": {p.task.task_id: {"tier": p.eligibility, "status": p.status} for p in final if p.task.task_id in ran_ids},
-        "exploratory_tasks": exploratory,
+        "exploratory_tasks": exploratory, "official_split_deviations": deviations,
         "task_provenance": out.provenance_tasks, "metrics_self_check": metrics_check, "library_versions": pp._versions(),
         "panel_notes": ["tasks are not exchangeable: family_summary is descriptive only; secondary_exploratory tasks are in no macro",
                         f"exploratory tasks appear as eligibility={ec.builder_eligibility_exploratory} in paired_deltas.csv/task_results.csv "
@@ -511,7 +528,7 @@ def _run(ec, plans, group, out_dir, data_root, res, n_bootstrap, seeds, load_emb
     complete = {"status": "complete", "completed_utc": datetime.now(timezone.utc).isoformat(), "panel_id": cfg.panel_id, "group": group,
                 "audit_ok": audit_ok, "patient_pairing_ok": out.patient_pairing_ok, "official_split_ok": split_ok,
                 "metrics_validated": bool(metrics_check["validated"]), "n_tasks_run": len(ran), "n_tasks_excluded": len(final) - len(ran),
-                "exploratory_tasks": exploratory, "representation": rep_b, "baseline": rep_a, "seeds": list(seeds), "n_bootstrap": n_bootstrap}
+                "exploratory_tasks": exploratory, "official_split_deviations": deviations, "representation": rep_b, "baseline": rep_a, "seeds": list(seeds), "n_bootstrap": n_bootstrap}
     (out_dir / "RUN_COMPLETE.json").write_text(json.dumps(complete, indent=2))      # LAST
     return complete
 

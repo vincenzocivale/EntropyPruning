@@ -12,6 +12,12 @@ version = 1
 # Survival targets are the (event, days) columns of the split file (`OS_VALENTINO_event` / `OS_VALENTINO_days`,
 # analogously PFS). The integer `OS_VALENTINO` / `PFS_VALENTINO` column is a display bucket and is NEVER a target.
 #
+# Survival rows with a non-finite or <= 0 time, or an event outside {0,1}, are removed BEFORE event counts / eligibility and
+# before run_survival_task (same rule as the TCGA survival benchmark: excluded and counted, never imputed). They are listed in
+# dropped_slides.csv (reason invalid_survival_time) and declared as `official_split_deviations` in run_provenance.json and
+# RUN_COMPLETE.json; the official folds are otherwise unchanged (only that case leaves its train/test sets).
+# (Known: PFS_VALENTINO case 0001-027 has days=0.)
+#
 # SURGEN: the split `case_id` lost its leading zeros for ids < 100 (`3` instead of `003`). Rows are joined to the
 # SURGEN readiness manifest on slide_id (exact) and the manifest case_id is used; a split slide that is absent from the
 # manifest is unmappable and is recorded in dropped_slides.csv (never guessed).

@@ -163,8 +163,9 @@ contributions and should not be over-interpreted.
    labelled 0 despite a mutation (`kras_codon_117` FAIL).
 2. **PANDA** -- only with a full download of the official split (~268 GB, 7728
    slides; test set alone ~26.5 GB). Audit: `results/audits/panda_readiness/`.
-3. **Valentino** -- cannot be unblocked by data (minority-class rule; also 2 blocking
-   slides `0004-029`, `0004-020`).
+3. **Valentino** -- classification tasks (msi, molecular_subtype) cannot be unblocked
+   (minority-class rule); the survival tasks OS/PFS are runnable and were run in
+   `pathobench_extension_v1` (see below).
 4. Other candidates (DHMC LUAD, DHMC ccRCC, CPTAC extended DICOM) are audited and not
    benchmarkable; see `docs/wsi_dataset_catalog.md`.
 
@@ -176,3 +177,19 @@ The per-dataset readiness (CPU-only infrastructure audit) is now unified in
 earlier "blocked" statements about SURGEN in this document: SURGEN is `ready_for_gpu_extraction` (423/427 CZI readable;
 4 truncated files excluded, coverage >= 0.989 per task), PANDA is `blocked_data`, DHMC-LUAD is `excluded_by_protocol`,
 DHMC-ccRCC and the CPTAC-extended cohorts are `blocked_data`. The frozen panel `pathobench_panel_v1` itself is unchanged.
+
+## Extension: Valentino survival (`pathobench_extension_v1`, group `valentino_surv`, 2026-10-08)
+
+Run `results/wsi_evaluation/pathobench_extension/pathobench_extension_v1/valentino_surv/20261008T145536Z__full_vs_eaf_keep15`
+(CPU only, 3 seeds, 2000 bootstrap, official 5-fold splits). The first attempt (2026-10-02) aborted with
+`times must be finite and > 0`: case `0001-027` has `PFS_VALENTINO_days = 0`. Such rows are now excluded and counted
+(`invalid_survival_time`, declared under `official_split_deviations`), never imputed. Coverage 168/170 (OS), 167/169 (PFS).
+
+| task | metric | Full | EAF keep15 | delta (95% CI) |
+|---|---|---|---|---|
+| OS (108 events) | Uno C | 0.614 | 0.569 | -0.044 (-0.081, -0.007) |
+| PFS (151 events) | Uno C | 0.564 | 0.527 | -0.037 (-0.076, +0.003) |
+
+EAF is lower than Full on both tasks (the OS CI excludes 0); discordance is consistent with the CRC TCGA survival result
+(dUnoC -0.022 on DSS). Absolute C-indices are close to chance for both arms. Descriptive; n = 2 tasks.
+SURGEN and Valentino-BRAF are still `ready_for_gpu_extraction`.

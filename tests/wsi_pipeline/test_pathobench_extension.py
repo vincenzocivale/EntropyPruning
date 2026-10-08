@@ -128,7 +128,7 @@ def _emb(cache: Path, sid: str, vec, psl0=None):
     (d / "metadata.json").write_text(json.dumps(meta))
 
 
-def make_ext_store(tmp_path: Path, *, eaf_missing=(), full_missing=(), os_censored_every=0, psl0=2048, seed=0):
+def make_ext_store(tmp_path: Path, *, eaf_missing=(), full_missing=(), os_censored_every=0, psl0=2048, seed=0, bad_time_idx=None, bad_event=0.0):
     """-> (data_root, config_path). dv/OS_X: 60 cases, 45 events, integer bucket column `OS_X` (NOT the target).
     dz (SURGEN-like, case ids lose leading zeros, manifest join): bin (30/30) and OS (all 60 events unless os_censored_every>0).
     Slide ids of dz are `SR_T{i:03d}_01` (i = 1..60); a slide listed in dz_excl.csv is absent from the manifest."""
@@ -141,7 +141,7 @@ def make_ext_store(tmp_path: Path, *, eaf_missing=(), full_missing=(), os_censor
     for i in range(N):
         sid = f"v{i:03d}"
         slides[("dv", sid)] = rng.normal(size=DIM) + 1.0 * (i % 2)
-        rows.append({"case_id": sid, "slide_id": sid, "OS_X_event": float(i % 4 != 0), "OS_X_days": 100 + 7 * i,
+        rows.append({"case_id": sid, "slide_id": sid, "OS_X_event": bad_event if i == bad_time_idx else float(i % 4 != 0), "OS_X_days": 0 if i == bad_time_idx else 100 + 7 * i,
                      "OS_X": int(rng.integers(0, 9)), **fx._kfold_cols(i)})
     _write_tsv(root / "splits/s1/OS_X/k=all.tsv", ["case_id", "slide_id", "OS_X_event", "OS_X_days", "OS_X", *fcols], rows)
     man = [{"slide_id": r["slide_id"], "case_id": r["case_id"], "problem": "known_problem" if r["slide_id"] == "v001" else ""} for r in rows]
@@ -455,3 +455,61 @@ def test_real_store_plans_are_resolvable_read_only(real_store_root):
                 assert pl.table.event is not None and set(np.unique(pl.table.event)) <= {0.0, 1.0}
             if pl.task.split_task == "OS" and pl.task.dataset == "surgen_sr386":
                 assert pl.status == "survival_uncensored_selected_on_event" and pl.eligibility == "secondary_exploratory"
+
+
+# ------------------------------------------------------------------ invalid survival times
+
+
+def test_non_positive_time_case_is_dropped_counted_and_declared(tmp_path):
+    # i=1 has event 1 normally (1 % 4 != 0); give it time 0 and event 1 so the event count changes after removal
+    root, ec, res, plans = _plans(tmp_path, "gv", bad_time_idx=1, bad_event=1.0)
+    (plan,) = plans
+    assert plan.ready and int(plan.invalid.sum()) == 1
+    assert plan.table.n == N - 1 and "v001" not in plan.table.sample_ids and (plan.table.time > 0).all()
+    assert plan.counts == {"events": 44, "censored": 15}                  # 45 events before removal -> 44 after
+    assert plan.minority_or_events == "44" and plan.eligibility == pp.ELIG_PRIMARY
+    (d,) = plan.dropped
+    assert (d["slide_id"], d["reason"]) == ("v001", "invalid_survival_time") and "time=0.0" in d["detail"] and "event=1.0" in d["detail"]
+    # folds of every other case unchanged
+    raw = {r["slide_id"]: r for r in read_tsv(root / "splits/s1/OS_X/k=all.tsv")}
+    for i, sid in enumerate(plan.table.sample_ids):
+        assert list(plan.table.folds[i]) == [raw[sid][c] for c in plan.table.fold_columns]
+    calls = []
+    out_dir, done = _run(tmp_path, ec, plans, root, res, "gv", runner=fx._stub_survival(calls))
+    assert len(calls[0]["case_ids"]) == N - 1 and (np.asarray(calls[0]["times"]) > 0).all()
+    dev = [{"task": "dv/OS_X", "reason": "non_positive_survival_time", "n_cases_dropped": 1, "case_ids": ["v001"]}]
+    assert done["official_split_deviations"] == dev and done["official_split_ok"] is True
+    assert json.loads((out_dir / "run_provenance.json").read_text())["official_split_deviations"] == dev
+    assert json.loads((out_dir / "RUN_COMPLETE.json").read_text())["official_split_deviations"] == dev
+    assert fx.read_csv(out_dir / "extension_task_status.csv")[0]["n_dropped_invalid_time"] == "1"
+    assert [(r["slide_id"], r["reason"]) for r in fx.read_csv(out_dir / "dropped_slides.csv")] == [("v001", "invalid_survival_time")]
+    assert "n_dropped_invalid_time=1" in fx.read_csv(out_dir / "pathobench_audit.csv")[0]["notes"]
+
+
+def test_eligibility_uses_events_after_removal(tmp_path):
+    # 45 events -> removal of an event case gives 44: still primary; make the dropped one tip a threshold via config thresholds
+    root, cfgp = make_ext_store(tmp_path, bad_time_idx=1, bad_event=1.0)
+    cfgp.write_text(cfgp.read_text().replace("min_events_primary = 40", "min_events_primary = 45"))
+    ec = pe.load_extension_config(cfgp)
+    res = pp.resolve_rep_dirs(ec.panel, root / "caches")
+    (plan,) = pe.plan_group(ec, pe.select_group_tasks(ec, "gv"), "gv", root, res, tasks_table={})
+    assert plan.counts["events"] == 44 and plan.eligibility == pp.ELIG_SECONDARY      # 45 before removal would have been primary
+
+
+def test_no_removal_when_times_are_valid(tmp_path):
+    root, ec, res, plans = _plans(tmp_path, "gz")
+    assert all(int(p.invalid.sum()) == 0 for p in plans if p.invalid is not None)
+    out_dir, done = _run(tmp_path, ec, plans, root, res, "gz", runner=fx._stub_survival())
+    assert done["official_split_deviations"] == [] and fx.read_csv(out_dir / "dropped_slides.csv")[0]["reason"] != "invalid_survival_time"
+    assert not any(r["reason"] == "invalid_survival_time" for r in fx.read_csv(out_dir / "dropped_slides.csv"))
+
+
+@pytest.mark.real_read_only
+def test_real_pfs_zero_time_case_removed_os_untouched(real_store_root):
+    if real_store_root is None or not (real_store_root / "datasets").is_dir():
+        pytest.skip("real store not available")
+    ec = pe.load_extension_config(REAL_CONFIG)
+    res = pp.resolve_rep_dirs(ec.panel, real_store_root / "caches")
+    os_p, pfs_p = pe.plan_group(ec, pe.select_group_tasks(ec, "valentino_surv"), "valentino_surv", real_store_root, res)
+    assert int(os_p.invalid.sum()) == 0 and int(pfs_p.invalid.sum()) == 1
+    assert [pfs_p.split.case_ids[i] for i in range(pfs_p.split.n_rows) if pfs_p.invalid[i]] == ["0001-027"]

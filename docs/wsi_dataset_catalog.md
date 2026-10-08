@@ -158,7 +158,7 @@ such and not silently upgraded to "verified" here.
 ### Valentino (VALENTINO .tif subcohort)
 
 <!-- readiness:begin dataset=valentino -->
-- **readiness (registry v1, generated)**: `mixed` -- OS_VALENTINO=`ready_for_gpu_extraction`, PFS_VALENTINO=`ready_for_gpu_extraction`, valentino_molecular_subtype=`excluded_by_protocol`, valentino_msi=`excluded_by_protocol`. Source of truth: `configs/registry/pathobench_readiness_v1.csv`.
+- **readiness (registry v1, generated)**: `mixed` -- OS_VALENTINO=`ready`, PFS_VALENTINO=`ready`, valentino_molecular_subtype=`excluded_by_protocol`, valentino_msi=`excluded_by_protocol`. Source of truth: `configs/registry/pathobench_readiness_v1.csv`.
 <!-- readiness:end -->
 
 - **dataset_id**: `valentino`
@@ -182,17 +182,21 @@ such and not silently upgraded to "verified" here.
 - **mapping**: VERIFIED for all four tasks (registry `notes` on `datasets.valentino`)
 - **preprocessing**: SUPPORTED (TIF)
 - **representation-cache status** (updated 2026-09-30): PARTIAL, cache key
-  `valentino_v1`. Tile caches hold 177/178 slides, Full TITAN 176. NO
-  `src01_keep15` (WSI-EAF) embeddings were generated: not needed, because both
-  Valentino panel tasks are excluded by the frozen eligibility rule (below).
+  `valentino_v1`. Tile caches hold 177/178 slides, Full TITAN 176, WSI-EAF
+  `src01_keep15` 176 (written 2026-10-02 10:19; the 2026-10-08 re-run of the
+  exporter only re-audited pairing, `0004-020` skipped as a degenerate 1-tile
+  slide). The earlier statement "no `src01_keep15` embeddings" (2026-09-30) is
+  superseded. The Full cache does not record `patch_size_level0`; 512 is assumed.
   Cache build done 2026-09-30 with the frozen exporter (`scripts/features/export_wsi_eaf_embeddings.py --dataset-key <key> --variant eaf_final --cohorts ''`); checkpoints verified by sha256 (tile `f5144983...`, WSI `507d480e...`).
 - **panel decision (FINAL, 2026-09-30, thresholds unchanged)**:
   `valentino_msi` (131 vs 5 cases) and `valentino_molecular_subtype` (87 vs 9)
   REMAIN EXCLUDED from the panel classification (minority-class unique cases in
   the union of test folds < 10). Additionally `valentino_msi` is data-blocked by
   2 slides (`0004-029`: no usable tissue / no tile cache; `0004-020`: a 1-tile
-  slide that crashes the frozen TITAN in the Full cache), which also block
-  `OS_VALENTINO` / `PFS_VALENTINO` via the same split. Data cannot unblock this.
+  slide that crashes the frozen TITAN in the Full cache). UPDATE 2026-10-08:
+  these 2 slides do NOT block `OS_VALENTINO` / `PFS_VALENTINO` (survival tasks
+  run on 168 / 167 paired cases, coverage 0.988 >= 0.98); see
+  `pathobench_extension_v1/valentino_surv` in `docs/pathobench_panel_v1.md`.
 - **registry discrepancy (known, not edited)**: `configs/registry/tasks.toml`
   declares `pathobench_valentino_molecular_subtype` as multiclass, but the
   official split on disk is binary ('No RAS/BRAF' 87 vs 'RAS/BRAF' 9); the panel
