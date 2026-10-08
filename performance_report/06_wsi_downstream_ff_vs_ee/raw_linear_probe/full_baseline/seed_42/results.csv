@@ -1,0 +1,2 @@
+accuracy,aggregation_method,auroc,cohort,evaluator,f1_macro,model,n_classes,n_fold_models,n_test_found,n_test_missing,n_test_slides,n_train_found,n_train_missing,n_train_slides,protocol,status,task
+0.6144578313253012,probability_ensemble_then_metric,0.6552910052910053,TCGA-LUAD->CPTAC-LUAD,eagle_fig2_mlp,0.6135603084533683,baseline,2,5,498,0,498,531,0,531,fig2_mlp_ensemble,ok,tp53_mutation

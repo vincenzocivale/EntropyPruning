@@ -1,0 +1,3 @@
+variant,keep_ratio,best_val_loss
+src00_keep15,0.15,0.027055095534382404
+src01_keep15,0.15,0.0196326276330438

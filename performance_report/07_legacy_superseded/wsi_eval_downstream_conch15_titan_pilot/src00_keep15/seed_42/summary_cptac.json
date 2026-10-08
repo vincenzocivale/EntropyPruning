@@ -1,0 +1,51 @@
+{
+  "artifacts": {
+    "output_csv": "/data2/home/vcivale/data/WSI/results/wsi_eaf/evaluation/wsi_eval_downstream_conch15_titan_pilot/src00_keep15/seed_42/results.csv"
+  },
+  "config": {
+    "data_root": "/data2/home/vcivale/data/WSI",
+    "experiment_id": "wsi_eval_downstream_conch15_titan_pilot",
+    "experiment_registry": null,
+    "folds": 5,
+    "hf_token": null,
+    "labels_root": "/data2/home/vcivale/data/WSI/datasets/downstream/wsi_level",
+    "min_slides": 20,
+    "output_csv": null,
+    "pruned_checkpoint": [
+      "/data2/home/vcivale/data/WSI/checkpoints/wsi_eaf/distillation/wsi_joint_source_keep_conch15_titan/src00_keep15/seed_42/best.pt"
+    ],
+    "seed": 42,
+    "task": null,
+    "teacher_wsi_root": "/data2/home/vcivale/data/WSI/caches/wsi_eaf/cptac_v1/titan",
+    "tile_input_root": "/data2/home/vcivale/data/WSI/caches/tile_eaf/cptac_v1/conch_v15__pruned_src02_keep15",
+    "variant_id": "src00_keep15",
+    "wandb_mode": "disabled",
+    "wandb_project": "EAF-WSI-level-LinearProbe"
+  },
+  "dataset_id": "tcga_v1",
+  "experiment_id": "wsi_eval_downstream_conch15_titan_pilot",
+  "family": "wsi_eaf",
+  "input_checkpoints": {
+    "pruned_checkpoint": [
+      "/data2/home/vcivale/data/WSI/checkpoints/wsi_eaf/distillation/wsi_joint_source_keep_conch15_titan/src00_keep15/seed_42/best.pt"
+    ]
+  },
+  "inputs": {
+    "labels_root": "/data2/home/vcivale/data/WSI/datasets/downstream/wsi_level",
+    "teacher_wsi_root": "/data2/home/vcivale/data/WSI/caches/wsi_eaf/cptac_v1/titan",
+    "tile_input_root": "/data2/home/vcivale/data/WSI/caches/tile_eaf/cptac_v1/conch_v15__pruned_src02_keep15"
+  },
+  "registry_sha256": "50f8b98550c55165a83041564fe5b99fb049af75c6ed390686d92522c30075bc",
+  "run_key": "wsi_eval_downstream_conch15_titan_pilot/src00_keep15/seed_42",
+  "run_name": "wsi_eval_downstream_conch15_titan_pilot__src00_keep15__seed42",
+  "schema": "eaf.experiment_result.v2",
+  "seed": 42,
+  "stage": "evaluation",
+  "summary": {
+    "output_csv": "/data2/home/vcivale/data/WSI/results/wsi_eaf/evaluation/wsi_eval_downstream_conch15_titan_pilot/src00_keep15/seed_42/results.csv",
+    "result_rows": 108
+  },
+  "tile_encoder": "conch_v15",
+  "variant_id": "src00_keep15",
+  "wsi_encoder": "titan"
+}

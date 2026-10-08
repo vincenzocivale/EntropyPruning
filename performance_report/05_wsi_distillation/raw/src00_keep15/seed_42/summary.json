@@ -1,0 +1,101 @@
+{
+  "artifacts": {
+    "checkpoint": "/data2/home/vcivale/data/WSI/checkpoints/wsi_eaf/distillation/wsi_joint_source_keep_conch15_titan/src00_keep15/seed_42/best.pt"
+  },
+  "config": {
+    "amp_dtype": "bf16",
+    "cohorts": null,
+    "cosine_weight": 1.0,
+    "early_stopping_min_delta": 0.0001,
+    "early_stopping_patience": 6,
+    "epochs": 10,
+    "exclude_cohort": [
+      "HISTAI-mixed",
+      "HISTAI-skin-b2"
+    ],
+    "experiment_id": "wsi_joint_source_keep_conch15_titan",
+    "experiment_registry": null,
+    "forecaster_checkpoint": "/data2/home/vcivale/data/WSI/checkpoints/wsi_eaf/forecaster/wsi_source_ablation_conch15_titan/src00/seed_42/best.pt",
+    "hf_token": null,
+    "keep_ratio": 0.15,
+    "log_every": 10,
+    "lora_alpha": 32,
+    "lora_dropout": 0.05,
+    "lora_r": 8,
+    "lr": 0.0001,
+    "mse_weight": 1.0,
+    "num_workers": 8,
+    "output_dir": null,
+    "pairwise_weight": 0.25,
+    "patch_size_level0": 512,
+    "prune_layer": null,
+    "quick_val_every": 0,
+    "quick_val_slides": 100,
+    "resume": true,
+    "run_name": null,
+    "seed": 42,
+    "slides_per_epoch": 0,
+    "slides_per_step": 16,
+    "split_seed": 17,
+    "teacher_wsi_root": "/data2/home/vcivale/data/WSI/caches/wsi_eaf/histai_core_v1/conch_v15__titan",
+    "tile_encoder": "conch_v15",
+    "tile_input_root": "/data2/home/vcivale/data/WSI/caches/tile_eaf/histai_core_v1/conch_v15__pruned_src02_keep15",
+    "tile_input_variant": "pruned_src02_keep15",
+    "train_fraction": 0.7,
+    "val_slides": 0,
+    "validation_fraction": 0.15,
+    "variant_id": "src00_keep15",
+    "wandb_project": "EAF-WSI-level-Pruned",
+    "weight_decay": 0.0001,
+    "wsi_encoder": "titan"
+  },
+  "dataset_id": "histai_core_v1",
+  "experiment_id": "wsi_joint_source_keep_conch15_titan",
+  "family": "wsi_eaf",
+  "input_checkpoints": {
+    "forecaster_checkpoint": "/data2/home/vcivale/data/WSI/checkpoints/wsi_eaf/forecaster/wsi_source_ablation_conch15_titan/src00/seed_42/best.pt",
+    "resume": "True"
+  },
+  "inputs": {
+    "teacher_wsi_root": "/data2/home/vcivale/data/WSI/caches/wsi_eaf/histai_core_v1/conch_v15__titan",
+    "tile_input_root": "/data2/home/vcivale/data/WSI/caches/tile_eaf/histai_core_v1/conch_v15__pruned_src02_keep15"
+  },
+  "registry_sha256": "8af5cabea0cea48fb42afb8ba00cd6b451782dad3babdd1237428b52fb96a45c",
+  "run_key": "wsi_joint_source_keep_conch15_titan/src00_keep15/seed_42",
+  "run_name": "wsi_joint_source_keep_conch15_titan__src00_keep15__seed42",
+  "schema": "eaf.experiment_result.v2",
+  "seed": 42,
+  "stage": "distillation",
+  "summary": {
+    "best_val_loss": 0.027055095534382404,
+    "checkpoint": "/data2/home/vcivale/data/WSI/checkpoints/wsi_eaf/distillation/wsi_joint_source_keep_conch15_titan/src00_keep15/seed_42/best.pt",
+    "epochs_completed": 10,
+    "forecaster_checkpoint": "/data2/home/vcivale/data/WSI/checkpoints/wsi_eaf/forecaster/wsi_source_ablation_conch15_titan/src00/seed_42/best.pt",
+    "keep_ratio": 0.15,
+    "prune_layer": 0,
+    "run_name": "wsi_joint_source_keep_conch15_titan__src00_keep15__seed42",
+    "slides_per_epoch": 3843,
+    "stopped_early": false,
+    "tile_encoder": "conch_v15",
+    "tile_input_variant": "pruned_src02_keep15",
+    "train_metrics": {
+      "cosine": 0.019427503641154843,
+      "loss": 0.019478135834094946,
+      "mse": 5.059248857118196e-05,
+      "pairwise": 1.5882163999479573e-07,
+      "slides_per_second": 1.2527958143624998
+    },
+    "val_metrics": {
+      "cosine": 0.026984808656453797,
+      "loss": 0.027055095534382404,
+      "mse": 7.027297074234841e-05,
+      "pairwise": 5.562134530680437e-08,
+      "slides_per_second": 1.1732985653329109
+    },
+    "val_slides": 823,
+    "wsi_encoder": "titan"
+  },
+  "tile_encoder": "conch_v15",
+  "variant_id": "src00_keep15",
+  "wsi_encoder": "titan"
+}

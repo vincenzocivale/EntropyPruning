@@ -1,0 +1,52 @@
+{
+  "artifacts": {
+    "output_csv": "/data2/home/vcivale/data/WSI/results/tile_eaf/evaluation/tile_eval_thunder_conch15/final/seed_42/results.csv"
+  },
+  "config": {
+    "also_forecaster_checkpoint": [],
+    "also_pruned_checkpoint": [],
+    "also_variant_id": [],
+    "amp_dtype": "bf16",
+    "base_data_folder": "/data2/home/vcivale/projects/imaging/data/thunder-tiles/datasets",
+    "batch_size": 32,
+    "c_grid": [
+      0.01,
+      0.1,
+      1.0,
+      10.0
+    ],
+    "dataset": null,
+    "experiment_id": "tile_eval_thunder_conch15",
+    "experiment_registry": null,
+    "forecaster_checkpoint": "/data2/home/vcivale/data/WSI/checkpoints/tile_eaf/conch_v15/conch_v15_src02/best_conch_v15_src02.pt",
+    "model_name": "titan",
+    "num_workers": 4,
+    "output": null,
+    "pruned_checkpoint": "/data2/home/vcivale/data/WSI/checkpoints/tile_eaf/distillation/tile_joint_source_keep_conch15/src02_keep15/seed_42/best.pt",
+    "seed": 42,
+    "variant_id": "final"
+  },
+  "dataset_id": "thunder",
+  "experiment_id": "tile_eval_thunder_conch15",
+  "family": "tile_eaf",
+  "input_checkpoints": {
+    "forecaster_checkpoint": "/data2/home/vcivale/data/WSI/checkpoints/tile_eaf/conch_v15/conch_v15_src02/best_conch_v15_src02.pt",
+    "pruned_checkpoint": "/data2/home/vcivale/data/WSI/checkpoints/tile_eaf/distillation/tile_joint_source_keep_conch15/src02_keep15/seed_42/best.pt"
+  },
+  "inputs": {
+    "base_data_folder": "/data2/home/vcivale/projects/imaging/data/thunder-tiles/datasets"
+  },
+  "registry_sha256": "8f7133dbab2ea7043bfe044b843ac49b3ae9dba087b3a52f1bbb43e1a3d019ca",
+  "run_key": "tile_eval_thunder_conch15/final/seed_42",
+  "run_name": "tile_eval_thunder_conch15__final__seed42",
+  "schema": "eaf.experiment_result.v2",
+  "seed": 42,
+  "stage": "evaluation",
+  "summary": {
+    "output_csv": "/data2/home/vcivale/data/WSI/results/tile_eaf/evaluation/tile_eval_thunder_conch15/final/seed_42/results.csv",
+    "result_rows": 30
+  },
+  "tile_encoder": "conch_v15",
+  "variant_id": "final",
+  "wsi_encoder": null
+}

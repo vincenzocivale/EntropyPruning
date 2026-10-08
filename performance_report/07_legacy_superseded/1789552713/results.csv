@@ -1,0 +1,4 @@
+accuracy,auroc,cohort,cv_unit,f1_macro,folds,model,n_classes,n_found,n_missing,n_paired,n_patients,n_slides,reason,status,task
+,,TCGA-LUAD,,,,baseline,,528,3,528,,,only 1 class present in 528 labeled slides,skipped,nsclc_subtyping
+,,TCGA-LUSC,,,,baseline,,512,0,512,,,only 1 class present in 512 labeled slides,skipped,nsclc_subtyping
+0.9153846153846155,0.9615104909888483,TCGA-LUAD+TCGA-LUSC,patient,0.9153398047299419,5,baseline,2,1040,3,1040,943,1040,,ok,nsclc_subtyping

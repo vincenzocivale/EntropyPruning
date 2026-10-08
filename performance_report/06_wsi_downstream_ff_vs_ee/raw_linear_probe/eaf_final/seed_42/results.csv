@@ -1,0 +1,3 @@
+accuracy,aggregation_method,auprc,auroc,cohort,evaluator,f1_macro,model,n_classes,n_fold_models,n_test_found,n_test_missing,n_test_slides,n_train_found,n_train_missing,n_train_slides,protocol,reason,status,task
+,,,,TCGA-BRCA->CPTAC-BRCA,,,baseline,,,0,321,,0,1126,,fig2_mlp_ensemble,train=0 test=0 slides found (need >= 20 each),skipped,pik3ca_mutation
+0.5545171339563862,probability_ensemble_then_metric,0.37380100849591935,0.5757453666398066,TCGA-BRCA->CPTAC-BRCA,eagle_fig2_mlp,0.5360755975541968,wsi_joint_source_keep_conch15_titan__src01_keep15__seed42,2,5,321,0,321,1126,0,1126,fig2_mlp_ensemble,,ok,pik3ca_mutation

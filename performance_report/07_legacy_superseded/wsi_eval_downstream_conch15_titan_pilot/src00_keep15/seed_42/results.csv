@@ -1,0 +1,2 @@
+accuracy,auroc,cohort,f1_macro,model,n_classes,n_fold_models,n_test_found,n_test_missing,n_test_slides,n_train_found,n_train_missing,n_train_slides,protocol,status,task
+0.6345029239766082,0.5252559185539786,TCGA-BRCA+TCGA-COAD+TCGA-LUAD+TCGA-LUSC+TCGA-READ+TCGA-STAD->CPTAC-BRCA+CPTAC-COAD+CPTAC-LSCC+CPTAC-LUAD,0.5028376052472439,baseline,2,5,684,0,684,600,0,600,fig2_mlp_ensemble,ok,kras_mutation

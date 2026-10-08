@@ -1,0 +1,43 @@
+{
+  "artifacts": {
+    "output_csv": "/data2/home/vcivale/data/WSI/results/wsi_eaf/evaluation/1789552557/results.csv"
+  },
+  "checkpoint": null,
+  "code_revision": "ffd4b5f5b97c31541f853be0c859da5c3ca90a1f",
+  "config": {
+    "data_root": "/data2/home/vcivale/data/WSI",
+    "folds": 5,
+    "hf_token": null,
+    "labels_root": null,
+    "min_slides": 20,
+    "output_csv": null,
+    "pruned_checkpoint": [],
+    "seed": 42,
+    "task": null,
+    "tile_eaf_root": null,
+    "wandb_mode": "disabled",
+    "wandb_project": "EAF-WSI-level-LinearProbe",
+    "wsi_eaf_root": "/data2/home/vcivale/data/WSI/caches/wsi_eaf/eagle_tcga_v1/titan"
+  },
+  "dataset": null,
+  "early_layer": null,
+  "epochs_completed": null,
+  "family": "wsi_eaf",
+  "input_cache": {
+    "wsi_eaf_root": "/data2/home/vcivale/data/WSI/caches/wsi_eaf/eagle_tcga_v1/titan"
+  },
+  "keep_ratio": null,
+  "metrics": {},
+  "model": null,
+  "model_revision": null,
+  "run_name": "1789552557",
+  "schema": "eaf.experiment_result.v1",
+  "seed": 42,
+  "split": {
+    "split_seed": null,
+    "val_fraction": null,
+    "val_seed": null
+  },
+  "stage": "evaluation",
+  "timings": {}
+}

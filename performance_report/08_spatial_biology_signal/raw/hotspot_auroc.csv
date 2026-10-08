@@ -1,0 +1,3 @@
+test,program,fraction,logreg_c,auroc,n_test_hotspot_spots
+hotspot_auroc,immune_activation,0.15,0.01,0.5139202162043213,3782
+hotspot_auroc,stromal_ecm,0.15,0.01,0.5358507416039446,3958

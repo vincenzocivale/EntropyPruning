@@ -1,0 +1,63 @@
+{
+  "code_dirty": true,
+  "code_revision": "8f68ef516cb9267005570c775bc0d25d714dbced",
+  "config": {
+    "batch_size": 32,
+    "data_root": null,
+    "device": "cuda",
+    "experiment_id": "hest_biological_conch15_titan",
+    "experiment_registry": null,
+    "forecaster_checkpoint": "/data2/home/vcivale/data/WSI/checkpoints/tile_eaf/conch_v15/conch_v15_src02/best_conch_v15_src02.pt",
+    "level": "tile",
+    "manifest": "/data2/home/vcivale/data/WSI/datasets/hest_biology_hest1k_breast_v1/spots.csv",
+    "model_name": null,
+    "pruned_checkpoint": "/data2/home/vcivale/data/WSI/checkpoints/tile_eaf/distillation/tile_joint_source_keep_conch15/src02_keep15/seed_42/best.pt",
+    "seed": 42,
+    "variant_id": "final"
+  },
+  "created_at_utc": "2026-09-20T11:42:02.818214+00:00",
+  "dataset_id": "hest_biology_hest1k_breast_v1",
+  "declared_experiment": {
+    "blockers": [
+      "WSI-level export still blocked: no distilled WSI checkpoint exists yet under checkpoints/wsi_eaf/conch_v15__titan/.",
+      "Materialize UNI comparator embeddings before running the full evaluate_spatial_biology.py comparison (not required for the tile-encoder export/verification step)."
+    ],
+    "dataset_id": "hest_biology_hest1k_breast_v1",
+    "description": "External HEST immune/stromal program, spatial fidelity and niche-coverage evaluation; frozen full/EAF and imported literature comparators.",
+    "family": "wsi_eaf",
+    "patient_disjointness_audit": "2026-09-20: HISTAI training corpus (source=histai/HISTAI-{colorectal,gastrointestinal,hematologic,mixed,skin,thorax}, case_id namespace case_NNNNN) has no breast subset and shares no repo/ID scheme with HEST breast eval (source=MahmoodLab/hest release HEST_v1_3_0, patient_id BCxxxxx, slide_id SPA51-80); disjointness holds by construction (distinct providers, no organ overlap).",
+    "protocol": "configs/evaluation/spatial_biology_hest_breast_v1.toml",
+    "protocol_sha256": "1775c3ba85dea7ba86964cd7c3ce94667b9902e41e215f25e5c9567b0ce010a3",
+    "stage": "evaluation",
+    "status": "ready",
+    "tile_checkpoint": "/data2/home/vcivale/data/WSI/checkpoints/tile_eaf/distillation/tile_joint_source_keep_conch15/src02_keep15/seed_42/best.pt",
+    "tile_checkpoint_sha256": "f5144983030a28a94dc3638ad3d6096c3a97a80a7c24eaf7a2504c534065b13b",
+    "tile_encoder": "conch_v15",
+    "tile_forecaster_checkpoint": "/data2/home/vcivale/data/WSI/checkpoints/tile_eaf/conch_v15/conch_v15_src02/best_conch_v15_src02.pt",
+    "tile_forecaster_checkpoint_sha256": "93acc07fc2e39d53ead3524c458f96159e9d13c6f33d5307c78d1d982a1db84a",
+    "wsi_encoder": "titan"
+  },
+  "declared_variant": {},
+  "experiment_id": "hest_biological_conch15_titan",
+  "family": "wsi_eaf",
+  "paths": {
+    "checkpoint_dir": "/data2/home/vcivale/data/WSI/checkpoints/wsi_eaf/evaluation/hest_biological_conch15_titan/final/seed_42",
+    "derived_cache_dir": "/data2/home/vcivale/data/WSI/caches/experiments/hest_biological_conch15_titan/final/seed_42",
+    "log_dir": "/data2/home/vcivale/data/WSI/logs/wsi_eaf/evaluation/hest_biological_conch15_titan/final/seed_42",
+    "result_dir": "/data2/home/vcivale/data/WSI/results/wsi_eaf/evaluation/hest_biological_conch15_titan/final/seed_42",
+    "tile_pruned_cache_dir": "/data2/home/vcivale/data/WSI/caches/experiments/hest_biological_conch15_titan/final/seed_42/tile_pruned",
+    "wsi_source_cache_dir": "/data2/home/vcivale/data/WSI/caches/experiments/hest_biological_conch15_titan/final/seed_42/wsi_source"
+  },
+  "registry": {
+    "path": "/data2/home/vcivale/projects/imaging/EAF/configs/experiments/registry.toml",
+    "sha256": "8f7133dbab2ea7043bfe044b843ac49b3ae9dba087b3a52f1bbb43e1a3d019ca"
+  },
+  "run_key": "hest_biological_conch15_titan/final/seed_42",
+  "run_name": "hest_biological_conch15_titan__final__seed42",
+  "schema": "eaf.experiment_run.v2",
+  "seed": 42,
+  "stage": "evaluation",
+  "tile_encoder": "conch_v15",
+  "variant_id": "final",
+  "wsi_encoder": "titan"
+}

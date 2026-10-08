@@ -1,0 +1,7 @@
+test,neighborhood,k,program,pearson,ridge_alpha,n_test_spots
+local_aggregation,single_spot,1,immune_activation,-0.011383254236805685,1000,7663
+local_aggregation,single_spot,1,stromal_ecm,0.0008353306906672333,1000,7663
+local_aggregation,3x3,9,immune_activation,-0.015391114480694136,1000,7663
+local_aggregation,3x3,9,stromal_ecm,0.009829167112089466,1000,7663
+local_aggregation,5x5,25,immune_activation,-0.00781728253026839,1000,7663
+local_aggregation,5x5,25,stromal_ecm,0.07044970840336547,1000,7663

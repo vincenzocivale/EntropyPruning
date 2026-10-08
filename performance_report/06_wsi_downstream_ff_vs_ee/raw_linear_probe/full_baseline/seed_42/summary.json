@@ -1,0 +1,57 @@
+{
+  "artifacts": {
+    "output_csv": "/data2/home/vcivale/data/WSI/results/wsi_eaf/evaluation/wsi_eval_downstream_conch15_titan/full_baseline/seed_42/results.csv"
+  },
+  "config": {
+    "classifier": "mlp",
+    "cohort_root": [
+      "TCGA-LUAD=/data2/home/vcivale/data/WSI/caches/wsi_eaf/tcga_v1/titan/TCGA-LUAD",
+      "CPTAC-LUAD=/data2/home/vcivale/data/WSI/caches/wsi_eaf/cptac_v1/titan/CPTAC-LUAD"
+    ],
+    "data_root": null,
+    "experiment_id": "wsi_eval_downstream_conch15_titan",
+    "experiment_registry": null,
+    "folds": 5,
+    "hf_token": null,
+    "labels_root": null,
+    "min_slides": 20,
+    "output_csv": null,
+    "pruned_checkpoint": [],
+    "seed": 42,
+    "task": [
+      "tp53_mutation"
+    ],
+    "teacher_wsi_root": "/data2/home/vcivale/data/WSI/caches",
+    "test_cohort": [
+      "CPTAC-LUAD"
+    ],
+    "tile_cohort_root": [],
+    "tile_input_root": null,
+    "train_cohort": [
+      "TCGA-LUAD"
+    ],
+    "variant_id": "full_baseline",
+    "wandb_mode": "disabled",
+    "wandb_project": "EAF-WSI-level-LinearProbe"
+  },
+  "dataset_id": "tcga_cptac_pathobench",
+  "experiment_id": "wsi_eval_downstream_conch15_titan",
+  "family": "wsi_eaf",
+  "input_checkpoints": {},
+  "inputs": {
+    "teacher_wsi_root": "/data2/home/vcivale/data/WSI/caches"
+  },
+  "registry_sha256": "7fb4b8d4c6141070b7a30f73705b75e40b9124f9d8c633310e232ce1b4afa39c",
+  "run_key": "wsi_eval_downstream_conch15_titan/full_baseline/seed_42",
+  "run_name": "wsi_eval_downstream_conch15_titan__full_baseline__seed42",
+  "schema": "eaf.experiment_result.v2",
+  "seed": 42,
+  "stage": "evaluation",
+  "summary": {
+    "output_csv": "/data2/home/vcivale/data/WSI/results/wsi_eaf/evaluation/wsi_eval_downstream_conch15_titan/full_baseline/seed_42/results.csv",
+    "result_rows": 1
+  },
+  "tile_encoder": "conch_v15",
+  "variant_id": "full_baseline",
+  "wsi_encoder": "titan"
+}

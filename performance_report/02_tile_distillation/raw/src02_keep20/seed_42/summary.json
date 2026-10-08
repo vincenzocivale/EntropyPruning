@@ -1,0 +1,99 @@
+{
+  "schema": "eaf.experiment_result.v2",
+  "experiment_id": "tile_joint_source_keep_conch15",
+  "variant_id": "src02_keep20",
+  "run_key": "tile_joint_source_keep_conch15/src02_keep20/seed_42",
+  "run_name": "tile_joint_source_keep_conch15__src02_keep20__seed42",
+  "family": "tile_eaf",
+  "stage": "distillation",
+  "seed": 42,
+  "dataset_id": "histai_core_v1",
+  "tile_encoder": "conch_v15",
+  "wsi_encoder": null,
+  "registry_sha256": "398c628984fcb4cd4bfd13d4ee9740b6e84cac667df7fab7fbffe77f32e120a3",
+  "inputs": {
+    "manifest": "/data2/home/vcivale/projects/imaging/data/WSI/datasets/pretraining/histai_eaf_wsi_v1/manifests/conch_v15_complete_v1/slides.csv",
+    "target_cache_index": "/data2/home/vcivale/projects/imaging/data/WSI/datasets/pretraining/histai_eaf_wsi_v1/manifests/conch_v15_complete_v1/tile_cache_index.csv"
+  },
+  "input_checkpoints": {
+    "forecaster_ckpt": "/data2/home/vcivale/data/WSI/checkpoints/tile_eaf/conch_v15/conch_v15_src02/best_conch_v15_src02.pt"
+  },
+  "artifacts": {
+    "checkpoint": "/data2/home/vcivale/data/WSI/checkpoints/tile_eaf/distillation/tile_joint_source_keep_conch15/src02_keep20/seed_42/best.pt",
+    "history": "/data2/home/vcivale/data/WSI/results/tile_eaf/distillation/tile_joint_source_keep_conch15/src02_keep20/seed_42/history.json"
+  },
+  "config": {
+    "model_name": "titan",
+    "manifest": "/data2/home/vcivale/projects/imaging/data/WSI/datasets/pretraining/histai_eaf_wsi_v1/manifests/conch_v15_complete_v1/slides.csv",
+    "data_root": "/data2/home/vcivale/projects/imaging/data/WSI",
+    "forecaster_ckpt": "/data2/home/vcivale/projects/imaging/data/WSI/checkpoints/tile_eaf/conch_v15/conch_v15_src02/best_conch_v15_src02.pt",
+    "teacher_checkpoint": null,
+    "target_cache_index": "/data2/home/vcivale/projects/imaging/data/WSI/datasets/pretraining/histai_eaf_wsi_v1/manifests/conch_v15_complete_v1/tile_cache_index.csv",
+    "prune_layer": 2,
+    "keep_ratio": 0.2,
+    "hidden": 256,
+    "n_heads": 4,
+    "n_layers": 2,
+    "dropout": 0.1,
+    "lora_r": 8,
+    "lora_alpha": 32,
+    "lora_dropout": 0.05,
+    "split_column": "split",
+    "val_fraction": 0.1,
+    "split_seed": 42,
+    "slide_group": [
+      "diagnostic"
+    ],
+    "exclude_cohort": [
+      "HISTAI-mixed",
+      "HISTAI-skin-b2"
+    ],
+    "default_patch_size": 512,
+    "tile_size_at_target_mag": null,
+    "batch_size": 64,
+    "slides_per_batch": 16,
+    "train_wsis_per_epoch": 0,
+    "train_wsi_fraction": 0.5,
+    "tiles_per_wsi": 100,
+    "val_wsis": 128,
+    "val_tiles_per_wsi": 8,
+    "cohort_balance_power": 0.5,
+    "num_workers": 16,
+    "prefetch_factor": 2,
+    "slide_cache_size": 20,
+    "openslide_cache_mib": 256,
+    "epochs": 20,
+    "lr": 0.0002,
+    "weight_decay": 0.01,
+    "cosine_weight": 1.0,
+    "mse_weight": 1.0,
+    "pairwise_weight": 0.25,
+    "grad_accum": 2,
+    "amp_dtype": "bf16",
+    "gradient_checkpointing": false,
+    "early_stopping_patience": 3,
+    "early_stopping_min_delta": 0.0001,
+    "seed": 42,
+    "deterministic": false,
+    "output_dir": null,
+    "wandb_project": "EAF-Tile-level-Pruned",
+    "wandb_entity": null,
+    "wandb_mode": "online",
+    "run_name": null,
+    "log_every": 25
+  },
+  "summary": {
+    "best_val_loss": 0.028293014271184802,
+    "checkpoint": "/data2/home/vcivale/data/WSI/checkpoints/tile_eaf/distillation/tile_joint_source_keep_conch15/src02_keep20/seed_42/best.pt",
+    "epochs_completed": 20,
+    "run_name": "conch_v15_src02_pruned20pct",
+    "storage_policy": "best LoRA adapter + JSON only; single shared backbone; no tile cache",
+    "trainable_parameters": 3160064
+  },
+  "migrated_from": {
+    "legacy_checkpoint": "/data2/home/vcivale/data/WSI/checkpoints/pruned_finetuned/conch_v15/conch_v15_src02_pruned20pct/best_conch_v15_src02_pruned20pct_adapter.pt",
+    "legacy_summary": "/data2/home/vcivale/data/WSI/checkpoints/pruned_finetuned/conch_v15/conch_v15_src02_pruned20pct/summary_conch_v15_src02_pruned20pct.json",
+    "legacy_forecaster_ckpt_recorded": "/data2/home/vcivale/projects/imaging/data/WSI/checkpoints/tile_eaf/conch_v15/conch_v15_src02/best_conch_v15_src02.pt",
+    "note": "Trained pre-registry with the legacy finetune_wsi_tile_encoder_pruned_online.py pipeline (Aug 2026); migrated into the tile_joint_source_keep_conch15 canonical layout without re-running. Loss formulation (cosine+mse+pairwise) and hyperparameters match the current distill_tile_encoder.py convention."
+  }
+}
