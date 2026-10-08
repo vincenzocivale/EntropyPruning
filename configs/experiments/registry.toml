@@ -198,6 +198,9 @@ description = "Final THUNDER evaluation of the frozen CONCH v1.5 configuration: 
 [experiments.tile_eval_thunder_conch15.variants.final]
 model_name = "titan"
 
+[experiments.tile_eval_thunder_conch15.variants.final_mlp]
+model_name = "titan"
+
 [experiments.tile_eval_thunder_conch15.variants.src02_keep20]
 model_name = "titan"
 

@@ -28,6 +28,7 @@ torch.multiprocessing.set_sharing_strategy("file_system")
 
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import accuracy_score, balanced_accuracy_score, f1_score, roc_auc_score
+from sklearn.neural_network import MLPClassifier
 from sklearn.preprocessing import StandardScaler
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -135,8 +136,62 @@ def fit_and_score(X_train, y_train, X_val, y_val, X_test, y_test, c_grid):
     return result
 
 
+def choose_mlp_alpha(X_train, y_train, X_val, y_val, alpha_grid, seed):
+    scaler = StandardScaler().fit(X_train)
+    train = scaler.transform(X_train)
+    val = scaler.transform(X_val)
+    best = None
+    for alpha in alpha_grid:
+        clf = MLPClassifier(
+            hidden_layer_sizes=(128,), alpha=alpha, max_iter=300,
+            early_stopping=True, n_iter_no_change=10, random_state=seed,
+        )
+        clf.fit(train, y_train)
+        score = balanced_accuracy_score(y_val, clf.predict(val))
+        candidate = (float(score), -float(alpha), float(alpha))
+        if best is None or candidate > best:
+            best = candidate
+    return best[2]
+
+
+def fit_and_score_mlp(X_train, y_train, X_val, y_val, X_test, y_test, alpha_grid, seed):
+    """Single 128-unit-hidden-layer MLP, same train/val/test protocol and
+    class-imbalance handling (via early-stopping on balanced accuracy) as
+    fit_and_score's logistic regression, so the two are a like-for-like
+    linear-vs-nonlinear comparison on the same frozen embeddings."""
+    alpha = choose_mlp_alpha(X_train, y_train, X_val, y_val, alpha_grid, seed)
+    X_fit = np.concatenate([X_train, X_val])
+    y_fit = np.concatenate([y_train, y_val])
+    scaler = StandardScaler().fit(X_fit)
+    clf = MLPClassifier(
+        hidden_layer_sizes=(128,), alpha=alpha, max_iter=300,
+        early_stopping=True, n_iter_no_change=10, random_state=seed,
+    )
+    clf.fit(scaler.transform(X_fit), y_fit)
+    X_test_s = scaler.transform(X_test)
+    pred = clf.predict(X_test_s)
+    proba = clf.predict_proba(X_test_s)
+    result = {
+        "C": alpha,
+        "accuracy": float(accuracy_score(y_test, pred)),
+        "balanced_accuracy": float(balanced_accuracy_score(y_test, pred)),
+        "macro_f1": float(f1_score(y_test, pred, average="macro")),
+    }
+    classes = np.unique(y_test)
+    if len(classes) == 2:
+        result["auroc"] = float(roc_auc_score(y_test, proba[:, 1]))
+    elif len(classes) > 2:
+        try:
+            result["auroc_ovr_macro"] = float(
+                roc_auc_score(y_test, proba, multi_class="ovr", average="macro")
+            )
+        except ValueError:
+            pass
+    return result
+
+
 FIELDNAMES = [
-    "dataset", "arm", "model", "n_classes", "class_names", "keep_ratio",
+    "dataset", "arm", "model", "classifier", "n_classes", "class_names", "keep_ratio",
     "prune_layer", "embedding_seconds", "images_per_second", "C",
     "accuracy", "balanced_accuracy", "macro_f1", "auroc", "auroc_ovr_macro",
 ]
@@ -197,6 +252,8 @@ def main() -> int:
     parser.add_argument("--num-workers", type=int, default=8)
     parser.add_argument("--amp-dtype", choices=("bf16", "fp16"), default="bf16")
     parser.add_argument("--c-grid", type=float, nargs="+", default=[0.01, 0.1, 1.0, 10.0])
+    parser.add_argument("--classifier", choices=("logreg", "mlp"), default="logreg")
+    parser.add_argument("--mlp-alpha-grid", type=float, nargs="+", default=[0.0001, 0.001, 0.01, 0.1])
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--output", type=Path, default=None)
     args = parser.parse_args()
@@ -266,17 +323,28 @@ def main() -> int:
                 timing["full"] += full_s
                 timing["pruned"] += pruned_s
 
-            dataset_rows = []
-            if need_full:
-                metrics = fit_and_score(
-                    split_values["train"]["full"], split_values["train"]["y"],
-                    split_values["val"]["full"], split_values["val"]["y"],
-                    split_values["test"]["full"], split_values["test"]["y"],
+            def fit_arm(split_key):
+                if args.classifier == "mlp":
+                    return fit_and_score_mlp(
+                        split_values["train"][split_key], split_values["train"]["y"],
+                        split_values["val"][split_key], split_values["val"]["y"],
+                        split_values["test"][split_key], split_values["test"]["y"],
+                        args.mlp_alpha_grid, args.seed,
+                    )
+                return fit_and_score(
+                    split_values["train"][split_key], split_values["train"]["y"],
+                    split_values["val"][split_key], split_values["val"]["y"],
+                    split_values["test"][split_key], split_values["test"]["y"],
                     args.c_grid,
                 )
+
+            dataset_rows = []
+            if need_full:
+                metrics = fit_arm("full")
                 n_images = sum(len(split_values[s]["y"]) for s in ("train", "val", "test"))
                 full_row = {
                     "dataset": dataset, "arm": "full", "model": model_name,
+                    "classifier": args.classifier,
                     "n_classes": n_classes, "class_names": json.dumps(class_names),
                     "keep_ratio": 1.0, "prune_layer": "",
                     "embedding_seconds": timing["full"],
@@ -288,16 +356,12 @@ def main() -> int:
                 full_row = full_row_cache[dataset]
             dataset_rows.append(full_row)
 
-            pruned_metrics = fit_and_score(
-                split_values["train"]["pruned"], split_values["train"]["y"],
-                split_values["val"]["pruned"], split_values["val"]["y"],
-                split_values["test"]["pruned"], split_values["test"]["y"],
-                args.c_grid,
-            )
+            pruned_metrics = fit_arm("pruned")
             n_images = sum(len(split_values[s]["y"]) for s in ("train", "val", "test"))
             dataset_rows.append(
                 {
                     "dataset": dataset, "arm": "pruned", "model": model_name,
+                    "classifier": args.classifier,
                     "n_classes": n_classes, "class_names": json.dumps(class_names),
                     "keep_ratio": float(config["keep_ratio"]), "prune_layer": int(config["prune_layer"]),
                     "embedding_seconds": timing["pruned"],
