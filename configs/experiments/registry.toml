@@ -327,3 +327,17 @@ patient_disjointness_audit = "2026-09-20: see hest_biological_conch15_titan entr
 blockers = []
 
 [experiments.hest_biological_conch15_titan_tile_exploratory.variants.final]
+
+# EAGLE+EAF: Tile-EAF forecaster for Virchow2 (EAGLE's embedding encoder). Online training from pixels, no teacher cache
+# (no --target-cache-index). Recipe inherited from CONCH v1.5: source layer 2, 128 tiles/WSI, grad-accum 4.
+[experiments.tile_forecaster_virchow2]
+family = "tile_eaf"
+stage = "forecaster"
+status = "ready"
+dataset_id = "histai_core_v1"
+tile_encoder = "virchow2"
+description = "Tile-EAF forecaster on Virchow2 with the frozen CONCH v1.5 recipe (source layer 2); used for the EAGLE+EAF comparison."
+
+[experiments.tile_forecaster_virchow2.variants.src02]
+source_layer = 2
+model_name = "virchow2"
