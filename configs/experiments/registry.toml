@@ -354,3 +354,19 @@ description = "Tile-EAF forecaster on UNI2-h with the frozen CONCH v1.5 recipe (
 [experiments.tile_forecaster_uni2h.variants.src02]
 source_layer = 2
 model_name = "uni2h"
+
+# EAGLE+EAF: Stage-2 pruning distillation (LoRA + forecaster-guided token pruning) for Virchow2. Same recipe as
+# tile_joint_source_keep_conch15/src02_keep15 (distill_tile_encoder.py defaults, 20 epochs, cached teacher embeddings).
+[experiments.tile_joint_source_keep_virchow2]
+family = "tile_eaf"
+stage = "distillation"
+status = "ready"
+dataset_id = "histai_core_v1"
+tile_encoder = "virchow2"
+description = "Stage-2 pruned Virchow2 tile encoder at 15% keep ratio, from the Virchow2 src02 forecaster; used for the EAGLE+EAF comparison."
+
+[experiments.tile_joint_source_keep_virchow2.variants.src02_keep15]
+prune_layer = 2
+keep_ratio = 0.15
+model_name = "virchow2"
+forecaster_ckpt = "/data2/home/vcivale/data/WSI/checkpoints/tile_eaf/forecaster/tile_forecaster_virchow2/src02/seed_42/best.pt"
