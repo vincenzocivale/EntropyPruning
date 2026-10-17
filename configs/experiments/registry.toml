@@ -370,3 +370,18 @@ prune_layer = 2
 keep_ratio = 0.15
 model_name = "virchow2"
 forecaster_ckpt = "/data2/home/vcivale/data/WSI/checkpoints/tile_eaf/forecaster/tile_forecaster_virchow2/src02/seed_42/best.pt"
+
+# EAGLE+EAF companion: Stage-2 pruning distillation for UNI2-h, same recipe as the CONCH/Virchow2 keep15 runs.
+[experiments.tile_joint_source_keep_uni2h]
+family = "tile_eaf"
+stage = "distillation"
+status = "ready"
+dataset_id = "histai_core_v1"
+tile_encoder = "uni2h"
+description = "Stage-2 pruned UNI2-h tile encoder at 15% keep ratio, from the UNI2-h src02 forecaster."
+
+[experiments.tile_joint_source_keep_uni2h.variants.src02_keep15]
+prune_layer = 2
+keep_ratio = 0.15
+model_name = "uni2h"
+forecaster_ckpt = "/data2/home/vcivale/data/WSI/checkpoints/tile_eaf/forecaster/tile_forecaster_uni2h/src02/seed_42/best.pt"
