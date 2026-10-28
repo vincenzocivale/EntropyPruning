@@ -1,0 +1,8 @@
+CHIEF.py: verbatim copy of
+  https://github.com/KatherLab/EAGLE @ 8d6af5aa6dafa4f643fdd24f2be4c2033d10d310, path models/CHIEF.py (GPL-3.0, LICENSE)
+which is the CHIEF slide aggregator from https://github.com/hms-dbmi/CHIEF @ 1abed334e674ad2b6ee0430d1ce7d0b566420bb4
+(repo LICENSE file: AGPL-3.0; README: "GPLv3 ... non-commercial academic purposes").
+Weights (NOT vendored, gated): CHIEF_pretraining.pth, access by request
+  (https://drive.google.com/drive/folders/1uRv9A1HuTW5m_pJoyMzdN31bE1i-tDaV) or inside docker image chiefcontainer/chief.
+  Place at $EAF_WSI_ROOT/checkpoints/frozen/baselines/CHIEF_pretraining.pth or set EAF_CHIEF_CKPT.
+Research / non-commercial use only.
