@@ -1,0 +1,10 @@
+{"stage": "/deck/users/vcivale/EAF_stage/D1", "phase_dir": "/deck/users/vcivale/EAF_stage/D1",
+ "env_file": "/deck/users/vcivale/EAF_stage/env_D1.sh", "code": "/deck/users/vcivale/EAF_stage/code/EAF",
+ "python": "/deck/users/vcivale/EAF_stage/envs/eaf_dune/bin/python",
+ "base": "/deck/users/vcivale/EAF_stage/D1/data/thunder-tiles/datasets",
+ "ckpt": "/deck/users/vcivale/EAF_stage/D1/data/wsi_inputs/checkpoints/tile_eaf",
+ "max_gpu_tasks": 3, "max_gpus_used": 4, "ample_free_gb": 20, "max_cpu_threads": 32,
+ "probe_jobs": 4, "probe_threads": 2, "num_workers": 10, "batch": {"conch15": 32, "virchow2": 48},
+ "poll_s": 60, "max_retries": 3, "backoff_s": 600,
+ "legacy": {"model": "conch15", "pids": [2153727], "cmd_substr": "extract_tile_thunder_arms", "gpu": 0,
+            "datasets": ["esca", "patch_camelyon"], "log": "/deck/users/vcivale/EAF_stage/D1/logs/conch_extract.log"}}
