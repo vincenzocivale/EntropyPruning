@@ -144,7 +144,7 @@ def main(argv=None):
             full.append(np.asarray(target.slide_embedding).reshape(-1))
             pruned.append(embedding.float().cpu().numpy())
             kept = set(indices.cpu().tolist())
-            size = student.patch_size_level0
+            size = student.psl0_for(torch.as_tensor(coords))
             rectangles.extend(dict(slide_id=row.slide_id, x=int(x), y=int(y), width=size, height=size, kept=int(i in kept))
                               for i, (x, y) in enumerate(np.asarray(coords)[:, :2]))
         _save_full(teacher_out, table.slide_id.to_numpy(dtype=str), np.stack(full), "slide_id")

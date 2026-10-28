@@ -24,7 +24,7 @@ class WSIExtractionConfig:
     device: str = "cuda"
     storage_dtype: str = "float16"
     compression: str | None = "lzf"
-    patch_size_level0: int = 512
+    patch_size_level0: int | None = None  # None = per-slide lattice step (patch_geometry.titan_patch_size_lv0)
     overwrite: bool = False
     max_full_attention_tiles: int = 2048
 

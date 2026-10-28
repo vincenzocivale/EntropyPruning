@@ -174,7 +174,7 @@ class PrunedLoRATitanEncoder(nn.Module):
         *,
         prune_layer: int,
         keep_ratio: float,
-        patch_size_level0: int = 512,
+        patch_size_level0: int | None = 512,
         lora_r: int = 8,
         lora_alpha: int = 32,
         lora_dropout: float = 0.05,
@@ -190,6 +190,9 @@ class PrunedLoRATitanEncoder(nn.Module):
             )
         self.prune_layer = prune_layer
         self.keep_ratio = keep_ratio
+        # int = fixed TITAN patch_size_lv0 (training on HISTAI 20x: 512); None = per-slide lattice step
+        # (patch_geometry.titan_patch_size_lv0), used at inference so 40x/80x cohorts get 1024/2048. The
+        # forecaster's ALiBi geometry (alibi._infer_tile_pitch) already uses the same per-slide step.
         self.patch_size_level0 = patch_size_level0
         self.num_prefix_tokens = 1  # TITAN: CLS only, no register tokens
 
@@ -207,6 +210,14 @@ class PrunedLoRATitanEncoder(nn.Module):
         for parameter in self.forecaster.parameters():
             parameter.requires_grad_(False)
         self.forecaster_needs_coords = isinstance(forecaster, WSIDenseForecasterALiBi)
+
+    def psl0_for(self, coords: torch.Tensor) -> int:
+        """TITAN patch_size_lv0 for this slide (fixed value, or the per-slide lattice step when None)."""
+        if self.patch_size_level0 is not None:
+            return int(self.patch_size_level0)
+        from src.wsi_pipeline.patch_geometry import titan_patch_size_lv0
+
+        return titan_patch_size_lv0(coords.squeeze(0) if coords.ndim == 3 else coords)
 
     @property
     def raw_titan(self) -> nn.Module:
@@ -230,7 +241,7 @@ class PrunedLoRATitanEncoder(nn.Module):
         if self.forecaster_needs_coords:
             features = tile_embeddings.squeeze(0) if tile_embeddings.ndim == 3 else tile_embeddings
             xy = coords.squeeze(0) if coords.ndim == 3 else coords
-            order = _titan_token_order(self.raw_titan, features, xy, self.patch_size_level0)
+            order = _titan_token_order(self.raw_titan, features, xy, self.psl0_for(xy))
             token_coords = xy[order]
         original_forward = blocks_module.forward
         blocks_module.forward = _make_pruned_blocks_forward(
@@ -257,7 +268,7 @@ class PrunedLoRATitanEncoder(nn.Module):
         """
         with self._pruning_context(tile_embeddings, coords):
             embedding = self.raw_titan.encode_slide_from_patch_features(
-                tile_embeddings, coords, self.patch_size_level0
+                tile_embeddings, coords, self.psl0_for(coords)
             )
         while embedding.dim() > 1 and embedding.shape[0] == 1:
             embedding = embedding.squeeze(0)
@@ -276,7 +287,7 @@ class PrunedLoRATitanEncoder(nn.Module):
         # is NOT generally the input cache order.
         features = tile_embeddings.squeeze(0) if tile_embeddings.ndim == 3 else tile_embeddings
         xy = coords.squeeze(0) if coords.ndim == 3 else coords
-        order = _titan_token_order(self.raw_titan, features, xy, self.patch_size_level0)
+        order = _titan_token_order(self.raw_titan, features, xy, self.psl0_for(xy))
         selections = []
         def record(indices, n_patches):
             if n_patches != len(order):
@@ -284,7 +295,7 @@ class PrunedLoRATitanEncoder(nn.Module):
             selections.append(indices)
         with self._pruning_context(tile_embeddings, coords, record):
             embedding = self.raw_titan.encode_slide_from_patch_features(
-                tile_embeddings, coords, self.patch_size_level0
+                tile_embeddings, coords, self.psl0_for(coords)
             )
         if len(selections) != 1 or selections[0].shape[0] != 1:
             raise RuntimeError("Expected exactly one single-slide pruning event")

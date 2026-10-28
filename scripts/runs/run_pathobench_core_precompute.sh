@@ -607,8 +607,7 @@ stage_full_titan() {
     --tile-cache-dir "$conch_dir" \
     --output-dir "$out_dir" \
     --model titan \
-    --storage-dtype float16 \
-    --patch-size-level0 512
+    --storage-dtype float16
   rc=$?
   set -e
   end="$(date -Iseconds)"

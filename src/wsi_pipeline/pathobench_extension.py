@@ -372,7 +372,8 @@ def read_geometry(eaf_dir: Path, slide_ids: Sequence[str], limit: int = 2000) ->
             vals.add(int(v))
     return {"export_provenance": exp, "slide_metadata_values": sorted(vals), "n_slides_checked": checked, "n_slides_without_field": missing,
             "patch_size_level0_used": (exp if exp is not None else (sorted(vals)[0] if len(vals) == 1 else None)),
-            "consistent": bool(len(vals) <= 1 and (exp is None or not vals or {int(exp)} == vals))}
+            # per-slide geometry (2026-10-09): every slide records its own step, which may legitimately differ
+            "consistent": bool(exp == "per_slide_lattice_step" or (len(vals) <= 1 and (exp is None or not vals or {int(exp)} == vals)))}
 
 
 def cache_fingerprint(cache_dir: Path) -> dict[str, Any]:

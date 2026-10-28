@@ -28,7 +28,7 @@ def main() -> int:
     parser.add_argument("--device", default="cuda")
     parser.add_argument("--storage-dtype", choices=("float16", "float32"), default="float16")
     parser.add_argument("--compression", choices=("lzf", "gzip", "none"), default="lzf")
-    parser.add_argument("--patch-size-level0", type=int, default=512)
+    parser.add_argument("--patch-size-level0", type=int, default=None, help="default: per-slide lattice step")
     parser.add_argument("--overwrite", action="store_true")
     parser.add_argument("--max-slides", type=int)
     parser.add_argument("--hf-token", default=os.environ.get("HF_TOKEN"))

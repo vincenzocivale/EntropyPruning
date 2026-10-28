@@ -59,7 +59,12 @@ class TitanAdapter(WSIModelAdapter):
         self.model.eval()
         return self
 
-    def encode(self, features: torch.Tensor, coords: torch.Tensor, patch_size_level0: int) -> WSIModelOutput:
+    def encode(self, features: torch.Tensor, coords: torch.Tensor, patch_size_level0: int | None = None) -> WSIModelOutput:
+        """``patch_size_level0=None`` -> the slide's lattice step (``patch_geometry.titan_patch_size_lv0``)."""
+        if patch_size_level0 is None:
+            from src.wsi_pipeline.patch_geometry import titan_patch_size_lv0
+
+            patch_size_level0 = titan_patch_size_lv0(coords)
         if features.shape[1] != self.required_feature_dim:
             raise ValueError(f"TITAN expects D=768, got {features.shape[1]}")
         if self.model.training:
@@ -80,5 +85,5 @@ class TitanAdapter(WSIModelAdapter):
             slide_embedding=embedding,
             attention=captured.attention,
             auxiliary=captured.auxiliary,
-            metadata=captured.metadata,
+            metadata={**dict(captured.metadata), "patch_size_level0": int(patch_size_level0)},
         )

@@ -614,7 +614,7 @@ class TitanWSITeacherAdapter:
         token: str | None = None,
         tile_score_key: str = "global_to_tiles_mass_share",
         global_token_index: int = 0,
-        patch_size_level0: int = 512,
+        patch_size_level0: int | None = None,  # None = per-slide lattice step
         revision: str = "unknown",
         device: Any = None,
         store_raw_attention: bool = False,

@@ -255,6 +255,24 @@ def estimate_lattice_step(coords: np.ndarray, *, noise_tol: float = 0.0) -> dict
     return res
 
 
+def titan_patch_size_lv0(coords, default: int = 512) -> int:
+    """THE per-slide TITAN ``patch_size_lv0`` used by every TITAN / pruned-TITAN / token-baseline call in the repo.
+
+    = the slide's level-0 lattice step: the minimum positive difference between unique coordinate values over
+    both axes. For TRIDENT coords without overlap this equals the ``patch_size_level0`` attribute
+    (``patch_size * src_mag // target_mag``: 512 at 20x, 1024 at 40x, 2048 on SURGEN's 80x bucket) and TITAN's
+    own documentation ("1024 if slide is 40x, 512 if slide is 20x"); with it TITAN's grid indices
+    ``floor((xy - min) / patch_size_lv0)`` are contiguous (one grid unit per lattice step). Same rule as
+    ``src/models/wsi/alibi.py::_infer_tile_pitch`` (the WSI-EAF forecaster's geometry). ``default`` is returned
+    when no axis has two distinct values (single-tile slides: the grid is then trivially one cell).
+    Accepts numpy arrays or torch tensors ``[N, >=2]``."""
+    if hasattr(coords, "detach"):
+        coords = coords.detach().cpu().numpy()
+    xy = np.asarray(coords)[:, :2].astype(np.int64)
+    steps = [int(d[d > 0].min()) for d in (np.diff(np.unique(xy[:, a])) for a in (0, 1)) if (d > 0).any()]
+    return min(steps) if steps else int(default)
+
+
 # ------------------------------------------------------------------------------------ verdict
 
 

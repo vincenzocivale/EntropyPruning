@@ -135,3 +135,35 @@ def test_real_surgen_metadata_consistent(real_store_root):
         pytest.skip("no surgen metadata")
     d = pd.read_csv(p).dropna(subset=["mpp_x"])
     assert (d["mpp_x"] < 0.16).all()  # every SURGEN slide falls in TRIDENT's 80x bucket
+
+
+@pytest.mark.parametrize("step", [512, 1024, 2048])
+def test_titan_patch_size_lv0_is_the_slide_lattice_step(step):
+    """Synthetic 20x / 40x / SURGEN-80x slides: the shared helper returns the lattice step and TITAN's grid
+    indices (numpy copy of its preprocess_features, and TITAN's own function when cached) are contiguous."""
+    xy = pg.synthetic_lattice(40, 30, step, tissue_fraction=0.9, origin=(1234, 777))
+    psl0 = pg.titan_patch_size_lv0(xy)
+    assert psl0 == step
+    g = pg.numpy_titan_grid(xy, psl0)
+    assert len({tuple(v) for v in g}) == len(xy)  # one tile per grid cell
+    for a in (0, 1):
+        assert np.array_equal(np.unique(g[:, a]), np.arange(g[:, a].max() + 1))  # contiguous, no holes
+    if step > 512:  # the old hard-coded 512 leaves holes (every other index) on 40x / 80x slides
+        g512 = pg.numpy_titan_grid(xy, 512)
+        assert not np.array_equal(np.unique(g512[:, 0]), np.arange(g512[:, 0].max() + 1))
+    fn = pg.load_titan_preprocess()
+    if fn is not None:
+        import torch
+
+        _, grid, mask = fn(torch.ones(len(xy), 1), torch.from_numpy(xy), psl0)
+        assert int(mask.sum()) == len(xy)
+
+
+def test_titan_patch_size_lv0_40x_and_degenerate():
+    xy40 = np.array([[0, 0], [1024, 0], [2048, 1024], [5120, 3072]])
+    assert pg.titan_patch_size_lv0(xy40) == 1024
+    assert pg.titan_patch_size_lv0(np.array([[100, 200]])) == 512  # single tile -> default
+    assert pg.titan_patch_size_lv0(np.array([[0, 0], [0, 2048]])) == 2048  # one axis only
+    from src.wsi_pipeline.tile_selection import lattice_step
+
+    assert lattice_step(xy40) == 1024  # the selection grid uses the same helper

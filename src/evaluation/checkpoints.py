@@ -71,9 +71,10 @@ def _load_pruned_titan(
 ) -> tuple[PrunedLoRATitanEncoder, dict]:
     """Rebuild the pruned-TITAN student from its checkpoint.
 
-    ``patch_size_level0`` is an explicit, opt-in override of the checkpoint's value (default ``None`` = use
-    ``config["patch_size_level0"]``, falling back to 512, exactly as before). It is needed for cohorts whose TRIDENT
-    lattice step differs from the training geometry (e.g. SURGEN: 2048), where it must equal the teacher's value.
+    Inference geometry (corrected 2026-10-09): ``patch_size_level0=None`` (default) = TITAN ``patch_size_lv0`` is
+    the PER-SLIDE lattice step (``patch_geometry.titan_patch_size_lv0``: 512 at 20x, 1024 at 40x, 2048 SURGEN),
+    the same value the Full TITAN teacher cache uses. The checkpoint's training value (512, correct for the 20x
+    HISTAI training slides) is recorded but no longer applied blindly. An int forces a fixed value (debug only).
     """
     if patch_size_level0 is not None and int(patch_size_level0) <= 0:
         raise ValueError(f"patch_size_level0 override must be positive (got {patch_size_level0})")
@@ -91,7 +92,7 @@ def _load_pruned_titan(
         forecaster,
         prune_layer=int(config.get("prune_layer") if config.get("prune_layer") is not None else prune_layer),
         keep_ratio=float(config["keep_ratio"]),
-        patch_size_level0=int(patch_size_level0) if patch_size_level0 is not None else int(config.get("patch_size_level0", 512)),
+        patch_size_level0=int(patch_size_level0) if patch_size_level0 is not None else None,
         lora_r=int(config.get("lora_r", 8)),
         lora_alpha=int(config.get("lora_alpha", 32)),
         lora_dropout=float(config.get("lora_dropout", 0.05)),
@@ -103,7 +104,8 @@ def _load_pruned_titan(
         "prune_layer": student.prune_layer,
         "keep_ratio": student.keep_ratio,
         "resolved_forecaster_checkpoint": str(forecaster_ckpt),
-        "patch_size_level0": int(student.patch_size_level0),
+        "patch_size_level0": (int(student.patch_size_level0) if student.patch_size_level0 is not None
+                              else "per_slide_lattice_step"),
         "patch_size_level0_checkpoint": int(config.get("patch_size_level0", 512)),
         "patch_size_level0_overridden": patch_size_level0 is not None,
     }

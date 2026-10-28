@@ -43,6 +43,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from src.wsi_pipeline.cache_io import validate_cache  # noqa: E402
 from src.wsi_pipeline.numpy_store import read_array  # noqa: E402
+from src.wsi_pipeline.patch_geometry import titan_patch_size_lv0  # noqa: E402
 from src.wsi_pipeline.io import (  # noqa: E402
     WSIOutputRecord,
     output_is_complete,
@@ -76,7 +77,7 @@ def extract_one(
     device: torch.device,
     storage_dtype: str,
     compression: str | None,
-    patch_size_level0: int,
+    patch_size_level0: int | None,
     overwrite: bool,
     max_full_attention_tiles: int,
 ) -> dict:
@@ -91,6 +92,8 @@ def extract_one(
             f"tile cache {path} has D={embeddings.shape[1]}"
         )
 
+    if patch_size_level0 is None:  # TITAN patch_size_lv0 = this slide's lattice step (512 @20x, 1024 @40x, ...)
+        patch_size_level0 = titan_patch_size_lv0(coords)
     features = torch.from_numpy(embeddings).float().to(device)
     coords_t = torch.from_numpy(coords).long().to(device)
     started = time.time()
@@ -119,6 +122,7 @@ def extract_one(
                 "wsi_model": model.name,
                 "feature_key": "tile_embeddings",
                 "source_tile_cache": str(path),
+                "patch_size_level0": int(patch_size_level0),
                 **dict(output.metadata),
             },
         ),
@@ -131,6 +135,7 @@ def extract_one(
         "status": "complete",
         "n_tiles": int(embeddings.shape[0]),
         "elapsed_s": round(time.time() - started, 2),
+        "patch_size_level0": int(patch_size_level0),
         "attention_available": bool(attention),
     }
 
@@ -147,7 +152,8 @@ def main() -> int:
     parser.add_argument("--device", default="cuda")
     parser.add_argument("--storage-dtype", choices=("float16", "float32"), default="float16")
     parser.add_argument("--compression", choices=("lzf", "gzip", "none"), default="lzf")
-    parser.add_argument("--patch-size-level0", type=int, default=512)
+    parser.add_argument("--patch-size-level0", type=int, default=None,
+                        help="TITAN patch_size_lv0; default = per-slide lattice step (patch_geometry.titan_patch_size_lv0)")
     parser.add_argument("--overwrite", action="store_true")
     parser.add_argument("--max-slides", type=int)
     parser.add_argument("--hf-token", default=os.environ.get("HF_TOKEN"))

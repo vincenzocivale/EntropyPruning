@@ -98,6 +98,7 @@ def test_titan_selection_maps_grid_tokens_back_to_original_input():
     student.forecaster = Forecaster()
     student.prune_layer, student.keep_ratio = 0, 0.34
     student.patch_size_level0, student.num_prefix_tokens = 10, 1
+    student.forecaster_needs_coords = False  # plain (non-ALiBi) toy forecaster
     student.eval()
     features = torch.tensor([[9., 1], [2, 1], [5, 1]])
     coords = torch.tensor([[20, 0], [0, 0], [10, 0]])
@@ -112,3 +113,9 @@ def test_titan_selection_maps_grid_tokens_back_to_original_input():
         student.encode_with_selection(features, torch.tensor([[0, 0], [1, 0], [10, 0]]))
     with pytest.raises(ValueError, match="nonzero"):
         student.encode_with_selection(features * 0, coords)
+    student.patch_size_level0, student.keep_ratio = 10, 0.34
+    fixed = student(features, coords)
+    student.patch_size_level0 = None  # inference default: per-slide lattice step (here 10) -> same tokens
+    assert student.psl0_for(coords) == 10
+    torch.testing.assert_close(student(features, coords), fixed)
+    torch.testing.assert_close(fixed, ordinary)

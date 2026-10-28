@@ -108,7 +108,7 @@ def test_skip_reason_only_for_known_model_limitations():
     assert f(RuntimeError("CUDA out of memory"), 1) is None
 
 
-def test_check_full_cache_patch_size_warns(tmp_path):
+def test_teacher_patch_size_reads_per_slide_metadata(tmp_path):
     import json
 
     full = tmp_path / "full"
@@ -116,14 +116,11 @@ def test_check_full_cache_patch_size_warns(tmp_path):
         d = full / "C" / f"{sid}.npyd"
         d.mkdir(parents=True)
         (d / "metadata.json").write_text(json.dumps({"patch_size_level0": v}))
-    w = mod.check_full_cache_patch_size(full, ["C"], 2048)
-    assert len(w) == 1 and "differs" in w[0]
-    assert mod.check_full_cache_patch_size(full, ["C"], 2048) == w  # deterministic
-    d = tmp_path / "full2" / "C" / "x.npyd"
+    assert mod.teacher_patch_size(full, "C", "a") == 2048 and mod.teacher_patch_size(full, "C", "b") == 512
+    d = full / "C" / "x.npyd"
     d.mkdir(parents=True)
     (d / "metadata.json").write_text("{}")
-    note = mod.check_full_cache_patch_size(tmp_path / "full2", ["C"], 2048)
-    assert len(note) == 1 and "does not record" in note[0]
+    assert mod.teacher_patch_size(full, "C", "x") is None and mod.teacher_patch_size(full, "C", "missing") is None
 
 
 def test_export_flag_default_none_and_load_override(tmp_path, monkeypatch):
@@ -154,7 +151,9 @@ def test_export_flag_default_none_and_load_override(tmp_path, monkeypatch):
     torch.save({"args": {"forecaster_checkpoint": "f.pt", "keep_ratio": 0.15, "patch_size_level0": 512}, "model": {}}, pt)
     dev = torch.device("cpu")
     _, meta = ck._load_pruned_titan(pt, device=dev, hf_token=None)
-    assert seen["patch_size_level0"] == 512 and meta["patch_size_level0"] == 512 and meta["patch_size_level0_overridden"] is False
+    # default (2026-10-09): per-slide lattice step at inference; the checkpoint's training value is only recorded
+    assert seen["patch_size_level0"] is None and meta["patch_size_level0"] == "per_slide_lattice_step"
+    assert meta["patch_size_level0_checkpoint"] == 512 and meta["patch_size_level0_overridden"] is False
     _, meta = ck._load_pruned_titan(pt, device=dev, hf_token=None, patch_size_level0=2048)
     assert seen["patch_size_level0"] == 2048 and meta["patch_size_level0_checkpoint"] == 512 and meta["patch_size_level0_overridden"] is True
     with pytest.raises(ValueError):

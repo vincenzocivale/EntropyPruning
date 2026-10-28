@@ -49,29 +49,12 @@ def resolve_representation(variant: str) -> dict:
     return {"variant": variant, **reps[variant]}
 
 
-def check_full_cache_patch_size(full_root: Path, cohorts, used: int, max_slides: int = 3) -> list[str]:
-    """Warn when a Full teacher cache records a ``patch_size_level0`` that differs from the student's value.
-
-    Teacher caches written by cache_wsi_teacher.py currently do NOT record the value; then a note (not an error)
-    is returned. Only the first ``max_slides`` slides per cohort are inspected (metadata.json only).
-    """
-    out: list[str] = []
-    for cohort in cohorts:
-        d = Path(full_root) / cohort
-        if not d.is_dir():
-            d = Path(full_root)
-        seen = set()
-        for p in sorted(d.glob("*.npyd"))[:max_slides]:
-            try:
-                v = json.loads((p / "metadata.json").read_text()).get("patch_size_level0")
-            except (OSError, ValueError):
-                continue
-            seen.add(v)
-        if seen == {None} or not seen:
-            out.append(f"{cohort}: Full teacher cache does not record patch_size_level0; ensure the teacher used {used}")
-        elif seen - {used}:
-            out.append(f"{cohort}: Full teacher cache patch_size_level0={sorted(map(str, seen))} differs from student {used}")
-    return out
+def teacher_patch_size(full_root: Path, cohort: str, slide_id: str):
+    """``patch_size_level0`` recorded by the Full TITAN teacher cache for this slide (None if not recorded)."""
+    try:
+        return json.loads((Path(full_root) / cohort / f"{slide_id}.npyd" / "metadata.json").read_text()).get("patch_size_level0")
+    except (OSError, ValueError):
+        return None
 
 
 def _utc() -> str:
@@ -182,8 +165,8 @@ def main(argv=None) -> int:
     ap.add_argument("--limit", type=int, default=0, help="debug: first N slides per cohort")
     ap.add_argument("--hf-token", default=None)
     ap.add_argument("--patch-size-level0", type=int, default=None,
-                    help="opt-in override of the student's patch_size_level0 (default: the checkpoint's value, 512). "
-                         "Must equal the Full teacher's value for cohorts whose TRIDENT lattice step differs (SURGEN: 2048).")
+                    help="debug override of TITAN patch_size_lv0 (default: the per-slide lattice step, "
+                         "patch_geometry.titan_patch_size_lv0, the same value the Full teacher cache uses)")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--audit-only", action="store_true", help="only run the Full<->EAF 1:1 audit")
     args = ap.parse_args(argv)
@@ -232,12 +215,10 @@ def main(argv=None) -> int:
     device = torch.device(args.device)
     load_kwargs = {} if args.patch_size_level0 is None else {"patch_size_level0": int(args.patch_size_level0)}
     student, meta = _load_pruned_titan(ckpt, device=device, hf_token=args.hf_token, **load_kwargs)
-    psl0_used = int(getattr(student, "patch_size_level0", meta.get("patch_size_level0", 512)))
+    psl0_used = meta["patch_size_level0"]  # int (override) or "per_slide_lattice_step"
     if args.patch_size_level0 is not None and psl0_used != int(args.patch_size_level0):
         raise RuntimeError(f"student patch_size_level0={psl0_used} != requested {args.patch_size_level0}")
-    psl0_warnings = check_full_cache_patch_size(full_root, cohorts, psl0_used)
-    for w in psl0_warnings:
-        print(f"WARNING: {w}", file=sys.stderr)
+    psl0_warnings: list[str] = []  # per-slide teacher/student geometry mismatches (teacher value recorded but different)
     out_root.mkdir(parents=True, exist_ok=True)
     prov_path = out_root / "export_provenance.json"
     provenance = {
@@ -290,16 +271,21 @@ def main(argv=None) -> int:
             emb = emb.detach().float().cpu().numpy().reshape(-1)
             if not np.isfinite(emb).all():
                 raise RuntimeError(f"non-finite EAF embedding for {cohort}/{sid}")
+            psl0 = student.psl0_for(torch.from_numpy(coords))
+            t_psl0 = teacher_patch_size(full_root, cohort, sid)
+            if t_psl0 is not None and int(t_psl0) != psl0:
+                psl0_warnings.append(f"{cohort}/{sid}: Full teacher patch_size_level0={t_psl0} != student {psl0}")
+                print(f"WARNING: {psl0_warnings[-1]}", file=sys.stderr)
             write_wsi_output_record(dst, WSIOutputRecord(slide_id=sid, slide_embedding=emb, metadata={
                 "complete": True, "schema": SCHEMA, "representation": rep["variant"], "n_tiles": int(len(tiles)),
-                "wsi_checkpoint_sha256": sha, "patch_size_level0_used": psl0_used}), storage_dtype="float32")
+                "wsi_checkpoint_sha256": sha, "patch_size_level0_used": psl0}), storage_dtype="float32")
             n_new += 1
             if (i + 1) % 100 == 0:
                 print(f"{cohort}: {i + 1}/{len(slides)} ({time.time() - t0:.0f}s)", flush=True)
     (out_root / "export_skipped.json").write_text(json.dumps(skipped, indent=2))
     audit = audit_pairing(full_root, out_root, cohorts, tile_root)
     (out_root / "pairing_audit.json").write_text(json.dumps(audit, indent=2))
-    provenance.update({"finished": _utc(), "n_new_slides_this_run": n_new, "elapsed_s": round(time.time() - t0, 1),
+    provenance.update({"patch_size_level0_warnings": psl0_warnings, "finished": _utc(), "n_new_slides_this_run": n_new, "elapsed_s": round(time.time() - t0, 1),
                        "n_skipped": len(skipped), "counts_per_cohort": cohort_counts(tile_root, out_root, cohorts),
                        "one_to_one_all_cohorts": audit["one_to_one_all_cohorts"]})
     prov_path.write_text(json.dumps(provenance, indent=2, default=str))
