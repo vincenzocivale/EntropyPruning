@@ -905,6 +905,30 @@ granularity = 16
 model_name = "titan"
 arm = "diffrate_eafmatch"
 
+# ---- CAMELYON16/17 slide-level evaluation + tumour retention (downstream only; docs/camelyon_eval.md) ----
+[experiments.wsi_eval_camelyon_conch15_titan]
+family = "wsi_eaf"
+stage = "evaluation"
+status = "ready"
+dataset_id = "camelyon16_v1+camelyon17_v1"
+tile_encoder = "conch_v15"
+wsi_encoder = "titan"
+description = "CAMELYON16/17 downstream evaluation of the frozen chain (Full CONCH v1.5 + TITAN vs EAF final = Tile-EAF src02_keep15 + WSI-EAF src01_keep15) and the wsi_baselines_v1 arms (EAGLE original / Virchow2 Tile-EAF / CONCH EAF, random_k, grid, cluster_k, cls_topk, rand_tok, EF diagnostic). Linear probe C=0.5 balanced; delta vs Full with patient-clustered bootstrap (2000, seed 42); NI margin -0.02 (sensitivity -0.01). Labels used only by evaluation heads. Never trains or selects EAF."
+notes = "scripts/runs/camelyon_eval_driver.sh; scripts/evaluation/evaluate_camelyon.py; scripts/analysis/camelyon_tumour_retention.py; src/wsi_pipeline/camelyon.py. Geometry: 20x/512 px TRIDENT tiles, per-slide TITAN patch_size_lv0 (1024 at 40x)."
+blockers = []
+
+[experiments.wsi_eval_camelyon_conch15_titan.variants.c16_metastasis]
+description = "C16 tumour vs normal, official split train 270 / test 129; AUROC; strata macro/micro vs negative."
+
+[experiments.wsi_eval_camelyon_conch15_titan.variants.c17_slide]
+description = "C17 500 labelled slides, patient-grouped stratified 5-fold x seeds 42-46: binary negative vs positive (AUROC; strata macro/micro/itc) and 4-class negative/itc/micro/macro (macro-AUROC OvR)."
+
+[experiments.wsi_eval_camelyon_conch15_titan.variants.c16_to_c17_binary]
+description = "Train on all 399 C16 slides, test on the 500 labelled C17 slides (site shift), binary AUROC."
+
+[experiments.wsi_eval_camelyon_conch15_titan.variants.tumour_retention]
+description = "Fraction of annotated tumour tiles/area retained by WSI-EAF kept tiles, EAGLE k25/100/400 and random_k r0.15, by lesion class; C16 annotated minus 20 non-exhaustive, C17 50 annotated."
+
 [experiments.tile_competitors_hac_thunder_conch15]
 family = "tile_eaf"
 stage = "evaluation"

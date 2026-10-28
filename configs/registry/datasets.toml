@@ -308,3 +308,27 @@ raw_format = "unspecified"
 cancer_type = "multi"
 availability = "partial"
 notes = "Non-PathoBench. Not part of pathobench_core_v1."
+
+# ---- CAMELYON (downstream; downloading 2026-10-20) ----------------------
+
+[datasets.camelyon16]
+source_family = "camelyon"
+role = "downstream"
+raw_path = "datasets/downstream/wsi_level/camelyon16_v1/raw/images"
+raw_format = "tif"
+cancer_type = "breast_lymph_node"
+availability = "partial"
+cache_key = "camelyon16_v1"
+labels_path = "datasets/downstream/wsi_level/camelyon16_v1/raw/evaluation/reference.csv"
+notes = "Download complete 2026-10-20 (399 WSIs + 160 XML, CC0). Preprocessing/caches/evaluation in progress 2026-10-21 (scripts/runs/camelyon_eval_driver.sh); manifests under manifests/camelyon16_v1. See docs/datasets/camelyon.md, docs/camelyon_eval.md."
+
+[datasets.camelyon17]
+source_family = "camelyon"
+role = "downstream"
+raw_path = "datasets/downstream/wsi_level/camelyon17_v1/raw/images"
+raw_format = "tif"
+cancer_type = "breast_lymph_node"
+availability = "partial"
+cache_key = "camelyon17_v1"
+labels_path = "datasets/downstream/wsi_level/camelyon17_v1/raw/stages.csv"
+notes = "Downloading from s3://camelyon-dataset (CC0), started 2026-10-20; NOT READY. 1000 WSIs (500 labelled train), 50 XML annotations. Queued for preprocessing/evaluation after DONE (scripts/runs/camelyon_eval_driver.sh). See docs/datasets/camelyon.md, docs/camelyon_eval.md."
