@@ -1,0 +1,355 @@
+version = 1
+# wsi_baselines_v1 -- training-free WSI inference-acceleration baselines vs EAF (docs/wsi_baselines.md).
+#
+# One entry per method id. Representation (slide-embedding cache sub-dir) ids are
+#   bl__<method>__<knob>__<eaf>__<readout>          (scripts/features/export_baseline_embeddings.py)
+# knob: r<ratio>_s<seed> | k<k>_s<seed> (random_k, cluster_k, ttis), g<stride> (grid), k<k>[_z<zoom>] (eagle +EAF) | k<k>_virchow2 (eagle original) | k<k>_virchow2eaf (eagle + Virchow2 Tile-EAF).
+# eaf: none = Full CONCH v1.5 tiles (FF arm) | tile = Tile-EAF src02_keep15 tiles (EF) | tile_wsi = Tile-EAF tiles +
+#      frozen WSI-EAF src01_keep15 TITAN (EE, eaf_final). Checkpoints/sha256 come from representations.toml /
+#      efficiency.resolve_representation_arm -- never listed here.
+# readout: titan (Full TITAN, or pruned TITAN for tile_wsi, on the selected tiles at their true coords) |
+#          meanpool (mean of the selected tile embeddings; none | tile only).
+# stage_saved: TE = tile-encoder forwards avoided; SE = slide-encoder tokens avoided.
+#
+# Budget semantics: ratio r in (0, 1] -> max(1, int(n * r)) tiles (TTIS/Yottixel keep >= 1 tile per (sub)cluster,
+# so the realised fraction can exceed r on small slides -- always read selection.csv / provenance.json).
+
+[sweep]
+ratios = [0.02, 0.05, 0.10, 0.20, 0.40]
+grid_strides = [2, 3, 4]
+eagle_k = [25, 100, 400]
+eaf_settings = ["none", "tile", "tile_wsi"]
+readouts = ["titan", "meanpool"]
+
+[methods.full]
+paper = "Full CONCH v1.5 + TITAN (Ding et al., TITAN, Nat Med 2025) -- reference point, no selection"
+repo = "https://huggingface.co/MahmoodLab/TITAN"
+commit = ""
+license = "CC-BY-NC-ND-4.0 (gated)"
+training_free = true
+stage_saved = []
+budgets = []
+seeds = []
+eaf_settings = ["none", "tile", "tile_wsi"]
+readouts = ["titan", "meanpool"]
+exporter = "existing caches: titan / src01_keep15 (meanpool: random_k r1.00)"
+
+[methods.random_k]
+paper = "Uniform random tile subset; EAGLE's own null (Neidlinger et al., Nat Commun 2026)"
+venue = "baseline"
+repo = ""
+commit = ""
+license = "n/a"
+training_free = true
+stage_saved = ["TE", "SE"]
+budgets = [0.02, 0.05, 0.10, 0.20, 0.40]
+seeds = [0, 1, 2, 3, 4]
+eaf_settings = ["none", "tile_wsi"]  # paper set (2026-10-09): original | +EAF
+readouts = ["titan"]
+exporter = "scripts/features/export_baseline_embeddings.py"
+
+[methods.grid]
+paper = "Uniform lattice subsampling (every s-th row/column of the 0.5 MPP tile grid); keeps TITAN's lattice regular"
+venue = "baseline"
+repo = ""
+commit = ""
+license = "n/a"
+training_free = true
+stage_saved = ["TE", "SE"]
+budgets = [2, 3, 4]  # strides -> ~1/s^2 of the tiles; realised fraction recorded per slide
+seeds = [0]
+eaf_settings = ["none", "tile_wsi"]  # paper set (2026-10-09): original | +EAF
+readouts = ["titan"]
+exporter = "scripts/features/export_baseline_embeddings.py"
+
+[methods.cluster_k]
+paper = "Kalra et al., Yottixel -- an image search engine for large archives of histopathology whole slide images"
+venue = "Medical Image Analysis 65:101757 (2020)"
+repo = "https://github.com/KimiaLabMayo/yottixel"
+commit = "7ef1239ccab75fefc90c735e3576f0f47c12c10c"
+license = "research-only End User Agreement (agreement.pdf), patented (US10628736B2); re-implemented, not vendored"
+training_free = true
+stage_saved = ["TE", "SE"]  # selects before encoding: only the selected tiles are encoded
+budgets = [0.02, 0.05, 0.10, 0.20, 0.40]  # official default percentage_selected = 5 (run_yottixel.py L24-25)
+seeds = [724]  # official KMeans random_state (helper_functions.py L166, L180)
+feature = "mean RGB at 5x"  # helper_functions.py L137-145: level-1 read resized to 5x, (rgb/255).mean -> 3-d
+n_feature_clusters = 9  # official default kmeans_clusters (run_yottixel.py L20)
+eaf_settings = ["none", "tile_wsi"]  # paper set (2026-10-09): original | +EAF
+readouts = ["titan"]
+exporter = "scripts/features/export_baseline_embeddings.py"
+
+[methods.ttis]
+paper = "Nguyen, Park, Kwak. Test-Time Instance Selection for Improved Whole Slide Image Analysis"
+venue = "MICCAI 2026 Workshop on Efficient Medical AI (arXiv:2608.14759)"
+repo = "https://github.com/QuIIL/TTIS"
+commit = "ceb08d3bd8bc795845358850e314132b6231a921"
+license = "none declared (all rights reserved); re-implemented, not vendored"
+training_free = true
+stage_saved = ["SE"]  # needs features of ALL tiles (feature_source=self)
+budgets = [0.02, 0.05, 0.10, 0.20, 0.40]  # official sampling_ratio = 0.3
+seeds = [2025]  # official General.seed
+n_clusters = 256  # 16 spatial x 16 feature clusters (official configs/cluster/*/*.yaml)
+view = "fps_centroid"  # attention / MUSK-prompt views need a task-trained MIL head
+eaf_settings = ["none", "tile_wsi"]  # paper set (2026-10-09): original | +EAF
+readouts = ["titan"]
+exporter = "scripts/features/export_baseline_embeddings.py"
+
+[methods.eagle]
+paper = "Neidlinger et al., EAGLE: Efficient Approach for Guided Local Examination"
+venue = "Nature Communications 17:5740 (2026); arXiv:2502.13027"
+repo = "https://github.com/KatherLab/EAGLE"
+commit = "8d6af5aa6dafa4f643fdd24f2be4c2033d10d310"
+license = "GPL-3.0 (code); CHIEF weights request-only, GPLv3/AGPL non-commercial; Virchow2 CC-BY-NC-ND-4.0 (gated)"
+training_free = true
+stage_saved = ["TE", "SE"]
+budgets = [25, 100, 400]  # k low-res (2 MPP / 224 px) tiles by CHIEF attention_raw; official k = 25
+seeds = [0]
+side_cache = "eagle_scores@2mpp"  # CHIEF attention on ctranspath@2mpp (cache_lowres_tiles.py --scores eagle, B)
+# Exactly three settings (user decisions 2026-10-09 and 2026-10-19; EAGLE + full CONCH dropped, docs/wsi_baselines.md):
+#   original: knob k<k>_virchow2, eaf none, readout meanpool -- Virchow2 (rev 3158645) class token on the k selected
+#             2 MPP tiles themselves, unweighted mean (exporter --reencoder virchow2 --wsi-dir ...)
+#   +Virchow2 Tile-EAF (2026-10-19): knob k<k>_virchow2eaf, eaf tile, readout meanpool -- the same selection and tiles,
+#             class token of the Virchow2 Tile-EAF student (checkpoints/frozen/virchow2/tile_eaf/src02_keep15; exporter
+#             --reencoder virchow2_eaf --wsi-dir ...)
+#   +EAF:     knob k<k>, eaf tile_wsi, readout titan -- zoom-in to the 20x TRIDENT tiles (zoom=center ~2x2) ->
+#             Tile-EAF src02_keep15 -> WSI-EAF src01_keep15 pruned TITAN
+settings = ["k{k}_virchow2__none__meanpool", "k{k}_virchow2eaf__tile__meanpool", "k{k}__tile_wsi__titan"]
+zoom = "center"
+virchow2_revision = "3158645804b69e3f3bc4439d4116edddf0840a72"
+eaf_settings = ["none", "tile", "tile_wsi"]
+readouts = ["meanpool", "titan"]
+exporter = "scripts/features/export_baseline_embeddings.py"
+virchow2_eaf_checkpoint = "checkpoints/frozen/virchow2/tile_eaf/src02_keep15/best.pt"  # sha256 pinned in efficiency.VIRCHOW2_EAF_CKPT_SHA256
+
+# EAF ablations (not WSI competitors; user decision 2026-10-09): inside frozen vanilla TITAN, prune tokens once after
+# WSI-EAF's prune block (read from the frozen src01_keep15 checkpoint: block 1) to 15% of tile tokens + CLS, with a
+# training-free scorer instead of the forecaster. NO LoRA. Code: src/models/wsi/token_baselines.py.
+# ToMe and EViT's fused token were removed: they need new ALiBi token positions in TITAN (docs/wsi_baselines.md).
+# knob r<keep ratio> (rand_tok: r<keep ratio>_s<seed>); eaf none | tile; readout titan only.
+[methods.cls_topk]
+paper = "Liang et al., EViT (top-k by CLS attention, no fusion); recipe of Chen et al., FastV (prune at layer K by layer-K attention)"
+venue = "ICLR 2022; ECCV 2024"
+repo = "https://github.com/youweiliang/evit"
+commit = "5ca95a7cf4a8637193284895c5bc0dd9dc365982"
+license = "Apache-2.0 (re-implemented)"
+stage = "SE"
+training_free = true
+lora = false
+stage_saved = ["SE"]
+budgets = [0.15]
+seeds = [0]
+eaf_settings = ["none", "tile"]
+readouts = ["titan"]
+exporter = "scripts/features/export_baseline_embeddings.py"
+
+[methods.rand_tok]
+paper = "Uniform random 15% of TITAN tokens at the prune block (null control)"
+venue = "baseline"
+repo = ""
+commit = ""
+license = "n/a"
+stage = "SE"
+training_free = true
+lora = false
+stage_saved = ["SE"]
+budgets = [0.15]
+seeds = [0, 1, 2]
+eaf_settings = ["none", "tile"]
+readouts = ["titan"]
+exporter = "scripts/features/export_baseline_embeddings.py"
+
+# Original-only competitor, per-task trained aggregator (user decision 2026-10-09). No frozen slide embedding: trained on
+# every fold of pathobench_panel_v1 by scripts/evaluation/evaluate_tc_ssa.py (src/wsi_pipeline/tc_ssa.py). Representation
+# bl__tc_ssa__slots32__none__mil (knob "slots32", not "s32": s<int> is the seed suffix). TCGA / external_v1 / survival skipped.
+# Features = the official MIL ones (user decision 2026-10-09): UNI v1 (MahmoodLab/UNI ViT-L/16, 1024-d CLS) on 256 px @ 20x
+# (2x2 split of the TRIDENT 512 px tiles), Resize 224 + ImageNet norm; cache caches/tile_eaf/<key>/uni@0.5mpp
+# (scripts/features/cache_lowres_tiles.py --encoder uni --target-mpp 0.5); reference baseline_external.REFERENCES["uni"].
+[methods.tc_ssa]
+paper = "Chen, Yang (Shawn Young), Xu. TC-SSA: Token Compression via Semantic Slot Aggregation for Gigapixel Pathology Reasoning"
+venue = "arXiv:2603.01143 (2026), not peer-reviewed"
+repo = "https://github.com/OzzyChen97/TC-SSA"
+commit = "fbadc985b6c91449e4e401f2f16e437367b4f76c"
+license = "MIT (code, vendored verbatim in third_party/tc_ssa); paper CC BY-NC-ND 4.0"
+stage = "aggregator"
+training = "per-task"
+training_free = false
+original_only = true
+stage_saved = []  # every tile is UNI-encoded; only the aggregator is compressed (32 slots)
+tile_encoder = "uni"  # UNI v1, weights MahmoodLab/UNI@b55a5ec6cade, input_dim 1024
+budgets = [32]  # slots (official K)
+seeds = [42]  # panel classification_seed (official default seed is also 42)
+eaf_settings = ["none"]
+readouts = ["mil"]
+exporter = "scripts/evaluation/evaluate_tc_ssa.py (trains + evaluates; no embedding cache)"
+
+# Original-only MAIN competitor (user decision 2026-10-09): GigaPath-Flash in its OWN original pipeline, not filtered by
+# CONCH/TITAN compatibility. Every native tile (2x2 split of the TRIDENT 512 px @ 20x tissue tiles = 256 px @ 0.5 MPP)
+# -> ViT-S/16 (DINOv2-small, SwiGLU, LayerScale) 384-d CLS -> LongNet 12L/384d slide encoder, last-layer CLS.
+# "+EAF" is not applicable: there is no trained Tile-EAF / WSI-EAF for these encoders. Representation
+# bl__gigapath_flash__all__none__longnet. Tile cache caches/tile_eaf/<key>/gigapath_flash@0.5mpp
+# (scripts/features/cache_lowres_tiles.py --encoder gigapath_flash --target-mpp 0.5); code baseline_external.py.
+[methods.gigapath_flash]
+paper = "Usuyama et al. GigaPath-Flash and GigaTIME-Flash: Efficient Pathology Foundation Models for Whole-Slide and Tumor Microenvironment Analysis"
+venue = "arXiv:2607.18218 (2026)"
+repo = "https://github.com/prov-gigapath/prov-gigapath"
+commit = "55431e04ff853a08f752a0ba42e6e9c48e60c776"
+weights = "https://huggingface.co/prov-gigapath/prov-gigapath-flash"
+weights_revision = "685a3c816fb7bfd4fec697d7f1ed7da57f2e8e86"  # pytorch_model.bin (tile) + slide_encoder.pth
+license = "Apache-2.0 (code and weights); research use only per model card; HF gated (auto-approval, accept terms)"
+stage = "own pipeline"
+training_free = true
+original_only = true
+stage_saved = []  # a different, smaller model family: every native tile is encoded
+budgets = []
+seeds = []
+knob = "all"
+tile_grid = "trident_512px_20x_split_2x2 (256 px @ 0.5 MPP)"
+eaf_settings = ["none"]
+readouts = ["longnet"]
+exporter = "scripts/features/export_baseline_embeddings.py --method gigapath_flash --eaf none --readout longnet"
+
+# ---------------------------------------------------------------------------------------------------------------
+# Tile-level label-free baselines (dune runner D1, 2026-10-20; host = dune). EVALUATION ONLY: training-free, no labels,
+# frozen CONCH v1.5 (THUNDER name "titan"); all act on the output of the Tile-EAF source block (prune_layer 2) with the
+# Tile-EAF budget K = max(1, round(784 * keep)) patch tokens, prefix tokens kept. Re-implemented in
+# src/models/tile/token_baselines.py (not vendored). Registry: tile_baselines_thunder_conch15, tile_small_fm_thunder.
+[methods.tile_rand_tok]
+paper = "Uniform random K patch tokens after the source block (null control)"
+venue = "baseline"
+repo = ""
+commit = ""
+license = "n/a"
+stage = "TE"
+training_free = true
+budgets = [0.15]
+seeds = [0, 1, 2]
+experiment = "tile_baselines_thunder_conch15"
+
+[methods.tile_cls_topk]
+paper = "Raw source-block CLS-attention top-k (head mean): EViT without fusion (Liang et al.) / FastV recipe (Chen et al.)"
+venue = "ICLR 2022; ECCV 2024"
+repo = "https://github.com/youweiliang/evit"
+commit = "5ca95a7cf4a8637193284895c5bc0dd9dc365982"
+license = "Apache-2.0 (re-implemented)"
+stage = "TE"
+training_free = true
+budgets = [0.15]
+seeds = [0]
+experiment = "tile_baselines_thunder_conch15"
+
+[methods.tile_evit]
+paper = "Liang et al., Not All Patches are What You Need: Expediting Vision Transformers via Token Reorganizations (EViT) -- inference rule off-the-shelf: top-k by CLS attention + one attention-weighted fused token, no fine-tuning"
+venue = "ICLR 2022"
+repo = "https://github.com/youweiliang/evit"
+commit = "5ca95a7cf4a8637193284895c5bc0dd9dc365982"
+license = "Apache-2.0 (re-implemented)"
+stage = "TE"
+training_free = true
+budgets = [0.15]
+seeds = [0]
+experiment = "tile_baselines_thunder_conch15"
+
+[methods.tile_tome]
+paper = "Bolya et al., Token Merging: Your ViT but Faster (ToMe) -- bipartite soft matching on source-block keys, repeated rounds at the source block down to K tokens, size-weighted merge + proportional attention in later blocks and the CONCH attentional pooler"
+venue = "ICLR 2023"
+repo = "https://github.com/facebookresearch/ToMe"
+commit = ""
+license = "CC-BY-NC-4.0 (code; re-implemented, not vendored)"
+stage = "TE"
+training_free = true
+budgets = [0.15]
+seeds = [0]
+experiment = "tile_baselines_thunder_conch15"
+
+[methods.tile_ats]
+paper = "Fayyaz et al., Adaptive Token Sampling for Efficient Vision Transformers (ATS) -- inverse-transform sampling of <= K tokens from CLS-attention x ||v|| at the source block, deterministic quantiles, unused slots masked"
+venue = "ECCV 2022"
+repo = "https://github.com/adaptivetokensampling/ATS"
+commit = ""
+license = "re-implemented, not vendored"
+stage = "TE"
+training_free = true
+budgets = [0.15]
+seeds = [0]
+experiment = "tile_baselines_thunder_conch15"
+
+[methods.tile_small_fm]
+paper = "Smaller off-the-shelf pathology FMs at lower FLOPs per tile: Phikon (ViT-B/16), Phikon-v2 (ViT-L/16 @224), Kaiko ViT-S/16, CTransPath (Swin-T), GigaPath-Flash tile encoder (ViT-S/16, distilled)"
+venue = "baseline (frozen, public weights)"
+repo = "https://huggingface.co/owkin/phikon ; https://huggingface.co/owkin/phikon-v2 ; https://github.com/kaiko-ai/towards_large_pathology_fms ; https://github.com/Xiyue-Wang/TransPath ; https://huggingface.co/prov-gigapath/prov-gigapath-flash"
+commit = ""
+license = "per model card (research use)"
+stage = "TE"
+training_free = true
+budgets = []
+seeds = [0]
+experiment = "tile_small_fm_thunder"
+
+# SUPERVISED ORACLES -- use downstream THUNDER train labels (per-task training). Upper bounds only (AGENTS.md).
+[methods.tile_sup_dynamicvit]
+paper = "Rao et al., DynamicViT: Efficient Vision Transformers with Dynamic Token Sparsification -- learned prediction modules + Gumbel masks, hierarchical keep rho^s at 1/4, 1/2, 3/4 depth (blocks 6/12/18 of CONCH v1.5), distillation from the full model; LoRA r8 + task head trained on THUNDER train labels"
+venue = "NeurIPS 2021; extended in IEEE TPAMI 2023"
+repo = "https://github.com/raoyongming/DynamicViT"
+commit = "1322e626d1e9eca18cc150569908fb4af29e15f7"
+license = "MIT (PredictorLG, softmax_with_policy and the loss ported)"
+stage = "TE"
+training_free = false
+supervised_oracle = true
+budgets = [0.7, 0.5]
+seeds = [42]
+experiment = "tile_supervised_oracles_conch15"
+evaluation = "tile_supervised_oracles_eval_thunder_conch15"
+
+[methods.tile_sup_evit_ft]
+paper = "Liang et al., Not All Patches are What You Need: Expediting Vision Transformers via Token Reorganizations (EViT) -- fine-tuned variant: top-k by CLS attention + fused inattentive token at blocks 6/12/18, cosine keep-rate warm-up; LoRA r8 + task head trained on THUNDER train labels"
+venue = "ICLR 2022"
+repo = "https://github.com/youweiliang/evit"
+commit = "5ca95a7cf4a8637193284895c5bc0dd9dc365982"
+license = "Apache-2.0 (re-implemented)"
+stage = "TE"
+training_free = false
+supervised_oracle = true
+budgets = [0.7, 0.5]
+seeds = [42]
+experiment = "tile_supervised_oracles_conch15"
+evaluation = "tile_supervised_oracles_eval_thunder_conch15"
+
+[methods.tile_sup_diffrate]
+paper = "Chen et al., DiffRate: Differentiable Compression Rate for Efficient Vision Transformers -- per-layer prune+merge rates learned by a differentiable discrete proxy under a FLOP-target loss, frozen backbone and head (task head fitted on THUNDER train labels; CE on train labels)"
+venue = "ICCV 2023"
+repo = "https://github.com/OpenGVLab/DiffRate"
+commit = "91ae3e376e9c3f9f1e69f580fd902b61de5dfe0e"
+license = "none declared in the repo (re-implemented from the paper, no code copied)"
+stage = "TE"
+training_free = false
+supervised_oracle = true
+budgets = [0.687, 0.503, 0.25]  # target GMACs / full; 0.687 and 0.503 = ViT-L (MAE) 42.3 and 31.0 of 61.6 GMACs; 0.25 = EAF-matched
+seeds = [42]
+experiment = "tile_supervised_oracles_conch15"
+evaluation = "tile_supervised_oracles_eval_thunder_conch15"
+
+[methods.tile_comp_hac_shac]
+paper = "Ichikawa, Motomura, Chu, Fujiki. Efficient Vision Transformers via Token Merging with Head-wise Attention Correction -- statistical HAC (S-HAC): per-block ToMe (constant r) + proportional attention + per-head expected self-attention distortion E[D] added to the diagonal of merged tokens; E[D] calibrated on unlabelled images"
+venue = "WACV 2026"
+repo = "https://github.com/ychikawa/HAC-ToMe"
+commit = "fe41cba9e13bdef544cb466815c5145bb0104030"
+license = "none declared in the repo (re-implemented, no code copied; numerically equivalent to models/algo/tome_SHAC.py on a timm ViT)"
+stage = "TE"
+training_free = true
+supervised_oracle = false
+budgets = [20, 60]  # tokens merged per block (r); 20 = paper native, 60 = EAF-matched GMACs
+seeds = [42]
+experiment = "tile_competitors_hac_thunder_conch15"
+
+[methods.tile_comp_hac_tome_prop]
+paper = "Same as tile_comp_hac_shac without the correction (the paper's Prop Attn baseline = ToMe per block with proportional attention)"
+venue = "WACV 2026 (baseline row); ToMe ICLR 2023"
+repo = "https://github.com/ychikawa/HAC-ToMe"
+commit = "fe41cba9e13bdef544cb466815c5145bb0104030"
+license = "none declared in the repo (re-implemented, no code copied)"
+stage = "TE"
+training_free = true
+supervised_oracle = false
+budgets = [20, 60]
+seeds = [42]
+experiment = "tile_competitors_hac_thunder_conch15"

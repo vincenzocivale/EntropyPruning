@@ -349,3 +349,282 @@ def plot_frontier(rows: Sequence[dict], out_prefix: Path) -> list[Path]:
         outs.append(p)
     plt.close(fig)
     return outs
+
+
+# ---------------------------------------------------------------------------
+# wsi_baselines_v1: accuracy-vs-time frontier over every representation
+# (bl__*, full / EF / EE) and every WSI benchmark. Unlike the keep-ratio
+# frontier above, configs are not restricted to the frozen EAF registry:
+# any representation an evaluator has scored and that parses as an arm id
+# (efficiency.parse_arm) is a frontier point.
+# ---------------------------------------------------------------------------
+
+BASELINE_EVAL_FAMILIES = ("tcga_classification", "tcga_survival", "tcga_cptac_external",
+                          "pathobench_panel", "pathobench_extension")
+#: Per task, the first available of these (primary tier) is the frontier metric.
+PRIMARY_METRICS = ("auroc", "macro_auroc_ovr", "uno_c")
+TASK_KEY_COLUMNS = ("task_id", "dataset", "task", "cohort", "endpoint", "classifier", "test_cohort")
+VALUE_COLUMNS = ("mean_over_seeds", "mean_over_folds", "value_pooled")
+TIME_COLUMNS = ("s_compute_default", "s_read_default", "s_compute_opt", "s_read_opt")
+BASELINE_FRONTIER_COLUMNS = (
+    "benchmark", "representation", "method", "knob", "budget", "eaf", "readout",
+    *TIME_COLUMNS, "x_seconds", "x_column",
+    "speedup_vs_full", "speedup_vs_full_opt", "speedup_vs_full_opt_basis",
+    "metric", "n_tasks", "metric_mean", "ci_low", "ci_high",
+    "delta_vs_full", "delta_ci_low", "delta_ci_high", "n_tasks_paired",
+    "eval_run", "timing_runs", "timing_is_smoke", "timing_null_reason", "pareto",
+)
+
+
+def discover_eval_runs(eval_root: Path, families: Sequence[str] = BASELINE_EVAL_FAMILIES) -> list[tuple[str, Path]]:
+    """(benchmark, run_dir) for every COMPLETE evaluator run (RUN_COMPLETE.json + task_results.csv).
+
+    benchmark = the path between the family dir and the run dir, e.g. ``tcga_wsi_v1`` or
+    ``pathobench_extension_v1/valentino_surv``."""
+    out = []
+    for fam in families:
+        base = Path(eval_root) / fam
+        if not base.is_dir():
+            continue
+        for tr in sorted(base.rglob("task_results.csv")):
+            run = tr.parent
+            if (run / "RUN_COMPLETE.json").is_file():
+                out.append(("/".join(run.parent.relative_to(base).parts), run))
+    return out
+
+
+def load_task_metrics(run_dir: Path) -> list[dict]:
+    """Primary-metric value per (representation, task) from one run's task_results.csv."""
+    with (Path(run_dir) / "task_results.csv").open(newline="", encoding="utf-8") as fh:
+        rows = list(csv.DictReader(fh))
+    picked: dict[tuple, dict] = {}
+    for r in rows:
+        if r.get("metric") not in PRIMARY_METRICS:
+            continue
+        if any(r.get(c) not in (None, "", "primary") for c in ("metric_tier", "endpoint_tier", "eligibility")):
+            continue
+        value = next((_num(r.get(c)) for c in VALUE_COLUMNS if _num(r.get(c)) is not None), None)
+        if value is None:
+            continue
+        task = "|".join(f"{c}={r[c]}" for c in TASK_KEY_COLUMNS if r.get(c) not in (None, ""))
+        key = (r["representation"], task)
+        rank = PRIMARY_METRICS.index(r["metric"])
+        if key not in picked or rank < picked[key]["rank"]:
+            picked[key] = {"representation": r["representation"], "task": task, "metric": r["metric"],
+                           "value": value, "rank": rank}
+    return list(picked.values())
+
+
+def _boot_ci(values: Sequence[float], n_boot: int = 2000, seed: int = 0) -> tuple[float | None, float | None]:
+    """95% percentile bootstrap CI of the mean, resampling TASKS."""
+    import numpy as np
+
+    v = np.asarray([x for x in values if x is not None], dtype=float)
+    if len(v) < 2:
+        return None, None
+    means = np.random.default_rng(seed).choice(v, size=(n_boot, len(v)), replace=True).mean(1)
+    return float(np.quantile(means, 0.025)), float(np.quantile(means, 0.975))
+
+
+def _leaf_paths(x: Any) -> list[str]:
+    if isinstance(x, dict):
+        return [p for v in x.values() for p in _leaf_paths(v)]
+    if isinstance(x, (list, tuple)):
+        return [p for v in x for p in _leaf_paths(v)]
+    return [str(x)] if x not in (None, "") else []
+
+
+def override_representations(run_dir: Path) -> dict[str, str | None]:
+    """{evaluator label: real representation id} for labels whose cache was overridden with a baseline dir.
+
+    Baseline runs reuse an evaluator's EAF slot (``--cache-override-eaf`` / ``-b`` / ``--eaf-subdir``), so
+    task_results.csv says ``eaf_keep15`` while ``run_provenance.json`` ``cache_roots[label]`` points at
+    ``caches/wsi_eaf/<key>/bl__.../[cohort]``. The ``bl__*`` path component is the representation. A label
+    whose leaves disagree (several bl__ dirs, or bl__ mixed with a non-baseline dir) maps to None (unusable)."""
+    prov = Path(run_dir) / "run_provenance.json"
+    if not prov.is_file():
+        return {}
+    roots = json.loads(prov.read_text()).get("cache_roots") or {}
+    out: dict[str, str | None] = {}
+    for label, val in roots.items() if isinstance(roots, dict) else ():
+        leaves = _leaf_paths(val)
+        reps = [next((c for c in Path(p).parts if c.startswith("bl__")), None) for p in leaves]
+        if any(reps):
+            out[label] = reps[0] if len(set(reps)) == 1 else None
+    return out
+
+
+def collect_baseline_accuracy(runs: Sequence[tuple[str, Path]], *, per_task: bool = False) -> list[dict]:
+    """Per (benchmark, canonical arm id): metrics from the LATEST complete run that scored it.
+    ``per_task=True``: one row per task instead, with benchmark ``<benchmark>::<task>``.
+
+    Labels whose cache was overridden with a ``bl__*`` dir (see :func:`override_representations`) are
+    attributed to that baseline, never to the label's own representation (e.g. ``eaf_keep15``).
+    Runs without overrides are applied last, so they win for the representations they score (full / EF /
+    EE). Delta vs full is paired per task against ``full`` from the SAME run (the evaluator scores both
+    on the slides both caches cover); only when that run has no ``full`` is the benchmark's full row used."""
+    from .efficiency import parse_arm
+
+    latest: dict[tuple[str, str], tuple[Path, list[dict]]] = {}
+    same_run_full: dict[tuple[str, str], float] = {}
+    relabels = {run: override_representations(run) for _, run in runs}
+    # run dirs start with a UTC timestamp; override (baseline) runs first so canonical runs win
+    for bench, run in sorted(runs, key=lambda x: (not relabels[x[1]], x[1].name)):
+        relabel = relabels[run]
+        by_rep: dict[str, list[dict]] = {}
+        for m in load_task_metrics(run):
+            rep = relabel.get(m["representation"], m["representation"])
+            if rep is None:
+                continue  # ambiguous override: not attributable to one representation
+            by_rep.setdefault(rep, []).append({**m, "representation": rep})
+        for rep, ms in by_rep.items():
+            try:
+                arm = parse_arm(rep)
+            except ValueError:
+                continue  # not a frontier representation (e.g. hest 'eaf')
+            if arm.arm_id == "full__none__titan":
+                same_run_full.update({(str(run), m["task"]): m["value"] for m in ms})
+            if per_task:
+                for m in ms:
+                    latest[(f"{bench}::{m['task']}", arm.arm_id)] = (run, [m])
+            else:
+                latest[(bench, arm.arm_id)] = (run, ms)
+    out = []
+    for (bench, arm_id), (run, ms) in sorted(latest.items()):
+        full = latest.get((bench, "full__none__titan"))
+        full_by_task = {m["task"]: m["value"] for m in (full[1] if full else [])}
+        if any((str(run), m["task"]) in same_run_full for m in ms):
+            full_by_task = {m["task"]: same_run_full[(str(run), m["task"])] for m in ms
+                            if (str(run), m["task"]) in same_run_full}
+        vals = [m["value"] for m in ms]
+        deltas = [m["value"] - full_by_task[m["task"]] for m in ms if m["task"] in full_by_task]
+        lo, hi = _boot_ci(vals)
+        dlo, dhi = _boot_ci(deltas)
+        out.append({"benchmark": bench, "representation": arm_id,
+                    "metric": "/".join(sorted({m["metric"] for m in ms})), "n_tasks": len(ms),
+                    "metric_mean": sum(vals) / len(vals), "ci_low": lo, "ci_high": hi,
+                    "delta_vs_full": sum(deltas) / len(deltas) if deltas else None,
+                    "delta_ci_low": dlo, "delta_ci_high": dhi, "n_tasks_paired": len(deltas),
+                    "eval_run": str(run)})
+    return out
+
+
+def load_baseline_timing(paths: Sequence[Path]) -> dict[tuple[str, str, str], dict]:
+    """{(arm id with seed stripped, profile, mode): {seconds, n_slides, runs, smoke}} from timing
+    per_slide_metrics.csv files (median over slides of the per-slide medians, status ok only).
+    Later files override earlier ones for the same key."""
+    from .efficiency import parse_arm, strip_seed
+
+    per: dict[tuple[str, str, str], dict] = {}
+    for path in paths:
+        path = Path(path)
+        smoke = False
+        prov = path.parent / "provenance.json"
+        if prov.is_file():
+            smoke = bool(json.loads(prov.read_text()).get("smoke"))
+        vals: dict[tuple, list[float]] = {}
+        with path.open(newline="", encoding="utf-8") as fh:
+            for r in csv.DictReader(fh):
+                if r.get("status", "ok") != "ok":
+                    continue
+                v = _num(r.get("end_to_end_latency_seconds"))
+                if v is None:
+                    continue
+                arm = parse_arm(r.get("arm") or r["representation"], default_profile=r.get("profile") or "default")
+                aid = arm.arm_id if arm.method == "full" else "__".join(
+                    ["bl", arm.method, strip_seed(arm.knob), arm.eaf, arm.readout])
+                vals.setdefault((aid, arm.profile, r.get("mode") or "compute"), []).append(v)
+        for k, v in vals.items():
+            per[k] = {"seconds": median(v), "n_slides": len(v), "runs": str(path.parent), "smoke": smoke}
+    return per
+
+
+def _timing_key(arm_id: str) -> str:
+    from .efficiency import parse_arm, strip_seed
+
+    a = parse_arm(arm_id)
+    return a.arm_id if a.method == "full" else "__".join(["bl", a.method, strip_seed(a.knob), a.eaf, a.readout])
+
+
+def build_baseline_frontier(accuracy: Sequence[dict], timing: dict, *, x_column: str = "s_compute_opt") -> list[dict]:
+    from .efficiency import parse_arm
+
+    def t(aid, profile, mode):
+        m = timing.get((_timing_key(aid), profile, mode))
+        return m["seconds"] if m else None
+
+    full = {(p, m): t("full__none__titan", p, m) for p in ("default", "opt") for m in ("compute", "read")}
+    rows = []
+    for acc in accuracy:
+        arm = parse_arm(acc["representation"])
+        times = {f"s_{m}_{p}": t(arm.arm_id, p, m) for p in ("default", "opt") for m in ("compute", "read")}
+        x_col = x_column if times.get(x_column) is not None else "s_compute_default"
+        x = times.get(x_col)
+        sp = (full[("default", "compute")] / times["s_compute_default"]
+              if full[("default", "compute")] and times["s_compute_default"] else None)
+        basis = "opt_vs_opt" if times["s_compute_opt"] else ("default_arm_vs_full_opt" if times["s_compute_default"] else None)
+        arm_t = times["s_compute_opt"] or times["s_compute_default"]
+        sp_opt = full[("opt", "compute")] / arm_t if full[("opt", "compute")] and arm_t else None
+        runs = sorted({timing[k]["runs"] for k in timing if k[0] == _timing_key(arm.arm_id)})
+        smoke = any(timing[k]["smoke"] for k in timing if k[0] == _timing_key(arm.arm_id))
+        rows.append({**acc, "method": arm.method, "knob": arm.knob, "budget": arm.budget, "eaf": arm.eaf,
+                     "readout": arm.readout, **times, "x_seconds": x, "x_column": x_col if x else None,
+                     "speedup_vs_full": sp, "speedup_vs_full_opt": sp_opt,
+                     "speedup_vs_full_opt_basis": basis if sp_opt else None,
+                     "timing_runs": ";".join(runs), "timing_is_smoke": smoke if runs else None,
+                     "timing_null_reason": None if x else "no timing measurement for this arm", "pareto": False})
+    for bench in {r["benchmark"] for r in rows}:
+        pts = [r for r in rows if r["benchmark"] == bench and r["x_seconds"] is not None]
+        for r in pts:  # non-dominated: no other point at least as fast AND at least as accurate (one strictly)
+            r["pareto"] = not any(
+                o is not r and o["x_seconds"] <= r["x_seconds"] and o["metric_mean"] >= r["metric_mean"]
+                and (o["x_seconds"] < r["x_seconds"] or o["metric_mean"] > r["metric_mean"]) for o in pts)
+    return sorted(rows, key=lambda r: (r["benchmark"], r["x_seconds"] is None, r["x_seconds"] or 0))
+
+
+def write_rows_csv(rows: Iterable[dict], path: Path, columns: Sequence[str] = BASELINE_FRONTIER_COLUMNS) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="", encoding="utf-8") as fh:
+        w = csv.DictWriter(fh, fieldnames=list(columns), extrasaction="ignore")
+        w.writeheader()
+        for r in rows:
+            w.writerow({k: ("" if r.get(k) is None else r.get(k)) for k in columns})
+
+
+def plot_baseline_frontier(rows: Sequence[dict], bench: str, path: Path) -> Path | None:
+    """One curve per method x eaf setting x readout: same colour per method, original dashed, +EAF solid."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    pts = [r for r in rows if r["benchmark"] == bench and r["x_seconds"] is not None]
+    if not pts:
+        return None
+    methods = sorted({r["method"] for r in pts})
+    cmap = plt.get_cmap("tab10")
+    colour = {m: cmap(i % 10) for i, m in enumerate(methods)}
+    style = {"none": "--", "tile": "-.", "tile_wsi": "-"}
+    marker = {"titan": "o", "meanpool": "s", "mil": "^"}
+    fig, ax = plt.subplots(figsize=(7.5, 5), constrained_layout=True)
+    for key in sorted({(r["method"], r["eaf"], r["readout"]) for r in pts}):
+        sub = sorted((r for r in pts if (r["method"], r["eaf"], r["readout"]) == key), key=lambda r: r["x_seconds"])
+        m, e, ro = key
+        yerr = [[r["metric_mean"] - r["ci_low"] if r["ci_low"] is not None else 0 for r in sub],
+                [r["ci_high"] - r["metric_mean"] if r["ci_high"] is not None else 0 for r in sub]]
+        ax.errorbar([r["x_seconds"] for r in sub], [r["metric_mean"] for r in sub], yerr=yerr, color=colour[m],
+                    ls=style[e], marker=marker[ro], ms=5, capsize=2, lw=1.4,
+                    mfc=colour[m] if e != "none" else "white", label=f"{m} | eaf={e} | {ro}")
+    par = sorted((r for r in pts if r["pareto"]), key=lambda r: r["x_seconds"])
+    ax.plot([r["x_seconds"] for r in par], [r["metric_mean"] for r in par], color="black", lw=0.8, alpha=0.5,
+            drawstyle="steps-post", label="Pareto front")
+    ax.set_xscale("log")
+    xc = sorted({r["x_column"] for r in pts})
+    ax.set_xlabel(f"median s/slide ({', '.join(xc)}; log)")
+    ax.set_ylabel(f"mean {'/'.join(sorted({r['metric'] for r in pts}))} over tasks (95% task-bootstrap CI)")
+    smoke = " [SMOKE timing]" if any(r.get("timing_is_smoke") for r in pts) else ""
+    ax.set_title(f"{bench}{smoke}")
+    ax.grid(alpha=0.3, which="both")
+    ax.legend(fontsize=7, loc="best")
+    fig.savefig(path, dpi=200)
+    plt.close(fig)
+    return path

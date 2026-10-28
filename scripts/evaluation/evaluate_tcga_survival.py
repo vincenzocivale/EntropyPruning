@@ -79,6 +79,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--metrics-validated-report", type=Path, default=None,
                    help="metric_validation.json of the sksurv reference tests; survival_metrics_validated is true only if all_within_tolerance is true")
     p.add_argument("--dry-run", action="store_true", help="print eligibility per cohort x endpoint from real data; train nothing, write nothing")
+    p.add_argument("--eaf-subdir", default=None, help="override [representations].eaf_subdir (e.g. a wsi_baselines_v1 bl__* dir); frozen toml untouched")
+    p.add_argument("--eaf-name", default=None, help="override [representations].eaf_name (run-dir/report label)")
     return p
 
 
@@ -119,6 +121,8 @@ def evaluate(args, *, load_embedding=default_load_embedding) -> int:
         cfg = cfg.replace(seeds=tuple(args.seeds))
     if args.n_bootstrap is not None:
         cfg = cfg.replace(n_bootstrap=int(args.n_bootstrap))
+    if args.eaf_subdir or args.eaf_name:
+        cfg = cfg.replace(eaf_subdir=args.eaf_subdir or cfg.eaf_subdir, eaf_name=args.eaf_name or args.eaf_subdir or cfg.eaf_name)
     root = Path(args.data_root or os.environ.get("EAF_WSI_ROOT", ""))
     if not str(root):
         raise SystemExit("set --data-root or $EAF_WSI_ROOT")

@@ -328,6 +328,32 @@ blockers = []
 
 [experiments.hest_biological_conch15_titan_tile_exploratory.variants.final]
 
+# ---- Training-free inference-acceleration baselines vs EAF (downstream only; docs/wsi_baselines.md) ----
+[experiments.wsi_baselines_v1]
+family = "wsi_eaf"
+stage = "evaluation"
+status = "ready"
+dataset_id = "tcga_cptac_pathobench"
+tile_encoder = "conch_v15"
+wsi_encoder = "titan"
+description = "Accuracy-vs-time frontier on tcga_wsi_v1, tcga_survival_v1, external_v1, pathobench_panel_v1 and pathobench_extension (paper set, user decision 2026-10-09). Each method original vs +EAF: Full CONCH v1.5 + TITAN (reference, also full_opt) vs EAF; EAGLE (CHIEF + Virchow2) vs CHIEF selector -> Tile-EAF -> WSI-EAF; ttis, cluster_k, grid, random_k with eaf none (full CONCH -> selector -> TITAN) vs tile_wsi (Tile-EAF -> selector -> WSI-EAF). EAF ablations cls_topk / rand_tok (same block and 15% keep as WSI-EAF, no LoRA). ToMe / EViT-fused excluded (need ALiBi changes to TITAN). Methods, budgets and seeds: configs/registry/baselines.toml. Embeddings: scripts/features/export_baseline_embeddings.py -> caches/wsi_eaf/<cache_key>/bl__<method>__<knob>__<eaf>__<readout>/. Never trains or selects EAF."
+blockers = []
+
+[experiments.wsi_baselines_v1.variants.random_k]
+[experiments.wsi_baselines_v1.variants.grid]
+[experiments.wsi_baselines_v1.variants.cluster_k]
+[experiments.wsi_baselines_v1.variants.ttis]
+[experiments.wsi_baselines_v1.variants.eagle]
+description = "Two settings only: original (k<k>_virchow2__none__meanpool: CHIEF top-k -> Virchow2 -> mean) and +EAF (k<k>__tile_wsi__titan). Needs CHIEF weights (request-only), Virchow2 (gated) and the eagle_scores@2mpp side cache."
+[experiments.wsi_baselines_v1.variants.cls_topk]
+description = "EAF ablation: frozen vanilla TITAN, top-15% tokens by block-1 CLS attention (EViT/FastV score) instead of the forecaster, no LoRA. The WSI-EAF forecaster must beat it."
+[experiments.wsi_baselines_v1.variants.rand_tok]
+description = "EAF ablation: uniform random 15% of TITAN tokens after block 1 (seeded), bias re-sliced, no LoRA."
+[experiments.wsi_baselines_v1.variants.tc_ssa]
+description = "Original only, per-task trained aggregator: TC-SSA (arXiv:2603.01143, MIT @fbadc98) on all UNI v1 tiles (its official MIL features: ViT-L/16 1024-d CLS, 256 px @ 20x = 2x2 split of the TRIDENT tiles, cache uni@0.5mpp), 32 slots top-2 + MIL head, official MIL recipe, trained per fold of pathobench_panel_v1 (BRACS, MUT-HET-RCC, UCLA; Valentino tasks excluded by eligibility). scripts/evaluation/evaluate_tc_ssa.py. No TCGA (no per-tile cache), no survival head. Needs the uni@0.5mpp tile caches (scripts/features/cache_lowres_tiles.py --encoder uni --target-mpp 0.5)."
+[experiments.wsi_baselines_v1.variants.gigapath_flash]
+description = "Original only, main competitor: GigaPath-Flash (arXiv:2607.18218; prov-gigapath@55431e0, weights rev 685a3c8, Apache-2.0, gated) in its own pipeline: 2x2 split of the TRIDENT 20x tiles (256 px @ 0.5 MPP) -> ViT-S/16 384-d CLS -> LongNet 12L/384d last-layer CLS. bl__gigapath_flash__all__none__longnet. +EAF not applicable (no Tile-/WSI-EAF for these encoders). Needs the gigapath_flash@0.5mpp tile cache."
+
 # EAGLE+EAF: Tile-EAF forecaster for Virchow2 (EAGLE's embedding encoder). Online training from pixels, no teacher cache
 # (no --target-cache-index). Recipe inherited from CONCH v1.5: source layer 2, 128 tiles/WSI, grad-accum 4.
 [experiments.tile_forecaster_virchow2]

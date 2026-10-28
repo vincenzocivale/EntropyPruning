@@ -14,6 +14,7 @@ import sys
 FORBIDDEN_SCRIPT_MARKERS = (
     "export_wsi_eaf_embeddings", "cache_wsi_teacher", "wsi_extract_fm_outputs", "scripts/eaf.py",
     "train_tile_eaf", "train_wsi_eaf", "distill_wsi_titan", "distill_tile_encoder", "export_spatial_eaf",
+    "export_baseline_embeddings", "cache_lowres_tiles",
 )
 
 
