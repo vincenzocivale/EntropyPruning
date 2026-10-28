@@ -385,3 +385,97 @@ prune_layer = 2
 keep_ratio = 0.15
 model_name = "uni2h"
 forecaster_ckpt = "/data2/home/vcivale/data/WSI/checkpoints/tile_eaf/forecaster/tile_forecaster_uni2h/src02/seed_42/best.pt"
+# ---- Prov-GigaPath chain (second tile FM + second slide FM). DRAFT, added 2026-10-20 for user approval. ----
+# Separate experiment approved in principle by the user; it inherits the frozen CONCH v1.5 + TITAN recipe
+# (Tile-EAF src02/keep 0.15, WSI-EAF src01/keep 0.15), with no GigaPath-specific tuning.
+# Design and GPU plan: docs/gigapath_chain.md.
+# Geometry: GigaPath-native 256 px @ 20x tiles = exact 2x2 split of the TRIDENT 512 px @ 20x tiles
+# (scripts/features/make_gigapath_coords.py). Weights: prov-gigapath/prov-gigapath@64f9e26 (gated; access verified).
+# WSI target: dense-equivalent final-layer CLS attention (attention/global_to_tiles_mass_share of the GigaPath teacher cache).
+[experiments.tile_forecaster_gigapath]
+family = "tile_eaf"
+stage = "forecaster"
+status = "blocked"
+dataset_id = "histai_core_v1"
+tile_encoder = "provgigapath"
+description = "Tile-EAF forecaster on Prov-GigaPath (ViT-g/16, 196 patches + CLS) with the frozen CONCH v1.5 recipe (source layer 2), 256 px @ 20x tiles."
+blockers = ["DRAFT: awaiting user approval of the GigaPath chain GPU plan (docs/gigapath_chain.md).", "Needs the THUNDER checkpoint link (src.models.gigapath_tile.ensure_thunder_checkpoint) and the HISTAI GigaPath 2x2 tile cache + index."]
+
+[experiments.tile_forecaster_gigapath.variants.src02]
+source_layer = 2
+model_name = "provgigapath"
+
+[experiments.tile_joint_source_keep_gigapath]
+family = "tile_eaf"
+stage = "distillation"
+status = "blocked"
+dataset_id = "histai_core_v1"
+tile_encoder = "provgigapath"
+description = "Stage-2 pruned Prov-GigaPath tile encoder at 15% keep ratio (LoRA r8 qkv/proj/fc1/fc2), same recipe as tile_joint_source_keep_conch15/src02_keep15."
+blockers = ["DRAFT: awaiting user approval.", "Needs tile_forecaster_gigapath/src02/seed_42/best.pt."]
+
+[experiments.tile_joint_source_keep_gigapath.variants.src02_keep15]
+prune_layer = 2
+keep_ratio = 0.15
+model_name = "provgigapath"
+forecaster_ckpt = "/data2/home/vcivale/data/WSI/checkpoints/tile_eaf/forecaster/tile_forecaster_gigapath/src02/seed_42/best.pt"
+
+[experiments.wsi_forecaster_gigapath]
+family = "wsi_eaf"
+stage = "forecaster"
+status = "blocked"
+dataset_id = "histai_core_v1"
+tile_encoder = "provgigapath"
+wsi_encoder = "prov_gigapath"
+description = "WSI-EAF forecaster for the Prov-GigaPath LongNet slide encoder at the frozen source layer 1 (hidden state from pruned-GigaPath tile inputs; dense forecaster, no ALiBi; target = dense-equivalent final-layer CLS attention)."
+tile_checkpoint = "/data2/home/vcivale/data/WSI/checkpoints/tile_eaf/distillation/tile_joint_source_keep_gigapath/src02_keep15/seed_42/best.pt"
+source_wsi_root = "/data2/home/vcivale/data/WSI/caches/experiments/tile_joint_source_keep_gigapath/src02_keep15/seed_42/wsi_source"
+teacher_wsi_root = "/data2/home/vcivale/data/WSI/caches/wsi_eaf/histai_core_v1/provgigapath_2x2__prov_gigapath"
+blockers = ["DRAFT: awaiting user approval.", "Needs the full GigaPath teacher cache and the pruned-tile wsi_source cache (hidden_layer_001)."]
+
+[experiments.wsi_forecaster_gigapath.variants.src01]
+titan_hidden_layer = 1
+input_source = "titan_hidden"
+
+[experiments.wsi_joint_source_keep_gigapath]
+family = "wsi_eaf"
+stage = "distillation"
+status = "blocked"
+dataset_id = "histai_core_v1"
+tile_encoder = "provgigapath"
+wsi_encoder = "prov_gigapath"
+description = "Pruned + LoRA Prov-GigaPath LongNet (PrunedLoRAGigaPathSlideEncoder via scripts/training/distill_wsi_gigapath.py) at prune_layer 1 / keep 0.15, distilled to the full-tile + full-slide GigaPath embedding."
+blockers = ["DRAFT: awaiting user approval.", "Needs wsi_forecaster_gigapath/src01/seed_42/best.pt."]
+
+[experiments.wsi_joint_source_keep_gigapath.variants.src01_keep15]
+titan_hidden_layer = 1
+keep_ratio = 0.15
+
+[experiments.tile_eval_thunder_gigapath]
+family = "tile_eaf"
+stage = "evaluation"
+status = "blocked"
+dataset_id = "thunder"
+tile_encoder = "provgigapath"
+description = "THUNDER evaluation (15 datasets) of the frozen Prov-GigaPath configuration: source_layer=2, keep_ratio=0.15 (tile_joint_source_keep_gigapath/src02_keep15)."
+blockers = ["DRAFT: awaiting user approval.", "Needs tile_joint_source_keep_gigapath/src02_keep15/seed_42/best.pt."]
+
+[experiments.tile_eval_thunder_gigapath.variants.final]
+model_name = "provgigapath"
+
+[experiments.wsi_eval_downstream_gigapath]
+family = "wsi_eaf"
+stage = "evaluation"
+status = "blocked"
+dataset_id = "tcga_cptac_pathobench"
+tile_encoder = "provgigapath"
+wsi_encoder = "prov_gigapath"
+description = "Downstream WSI evaluation (tcga_wsi_v1, external_v1_paper, pathobench_panel_v1, SURGEN, Valentino; CAMELYON later) of the Prov-GigaPath chain, Full vs EAF."
+blockers = ["DRAFT: awaiting user approval.", "Needs per-cohort GigaPath 2x2 full + pruned tile caches and the final WSI distillation checkpoint."]
+
+[experiments.wsi_eval_downstream_gigapath.variants.full_baseline]
+description = "Full Prov-GigaPath tile encoder (2x2 256 px @ 20x) + full GigaPath LongNet slide encoder (encoder_out CLS readout)."
+
+[experiments.wsi_eval_downstream_gigapath.variants.eaf_final]
+description = "Tile-EAF src02_keep15 + WSI-EAF src01_keep15 on Prov-GigaPath."
+
