@@ -113,7 +113,7 @@ downstream_results_used = false
 notes = "Selection uses ONLY HISTAI validation-split distillation loss recorded at training time. external_v1/pathobench_core_v1 results (if any exist on disk) were not read for this decision."
 
 # A3 factorial arm D (2026-10-27): eaf_final recipe with the forecaster replaced by the block-1 CLS attention of the
-# LoRA TITAN itself (selector=cls_topk). Ablation only, never a selection candidate.
+# LoRA TITAN itself (selector=cls_topk, recorded in the checkpoint args). Ablation only, never a selection candidate.
 [representations.a3_armD_clstopk_src01_keep15]
 condition = "EE"
 tile_backbone = "conch_v15"
@@ -126,7 +126,6 @@ tile_eaf_checkpoint_sha256 = "f5144983030a28a94dc3638ad3d6096c3a97a80a7c24eaf7a2
 wsi_backbone = "titan"
 wsi_source_layer = 1
 wsi_keep_ratio = 0.15
-wsi_selector = "cls_topk"
 wsi_eaf_experiment_id = "wsi_factorial_armD_conch15_titan"
 wsi_eaf_variant_id = "clstopk_src01_keep15"
 wsi_eaf_checkpoint = "checkpoints/wsi_eaf/distillation/wsi_factorial_armD_conch15_titan/clstopk_src01_keep15/seed_42/best.pt"
