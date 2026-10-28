@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Iterator, Sequence
 
 import torch
 import torch.nn as nn
@@ -109,11 +109,21 @@ class OnlineAttentionTeacher:
         adapter: ThunderBackboneAdapter,
         source_layer: int,
         target_layer: int,
+        *,
+        target_mode: str = "head_mean",
+        target_heads: Sequence[int] | None = None,
     ) -> None:
         self.backbone = backbone
         self.adapter = adapter
         self.source_layer = source_layer
         self.target_layer = target_layer
+        # Opt-in target variants (default "head_mean" over all heads == the frozen recipe):
+        # "head_mean_patchnorm" renormalises each head over patch tokens before averaging, i.e. removes
+        # the CLS/register share per head; ``target_heads`` restricts the average to a head subset.
+        if target_mode not in ("head_mean", "head_mean_patchnorm"):
+            raise ValueError(f"Unknown target_mode {target_mode!r}")
+        self.target_mode = target_mode
+        self.target_heads = None if target_heads is None else [int(h) for h in target_heads]
         if not 0 <= source_layer < adapter.n_blocks:
             raise ValueError(f"Invalid source layer {source_layer}")
         if not 0 <= target_layer < adapter.n_blocks:
@@ -137,7 +147,12 @@ class OnlineAttentionTeacher:
         cls_logits = (q[:, :, :1] @ k.transpose(-2, -1) * module.scale).float()
         attention = cls_logits.softmax(dim=-1)
         prefix = self.adapter.num_prefix_tokens
-        target = attention[:, :, 0, prefix:].mean(dim=1)
+        per_head = attention[:, :, 0, prefix:]
+        if self.target_heads is not None:
+            per_head = per_head[:, self.target_heads]
+        if self.target_mode == "head_mean_patchnorm":
+            per_head = per_head / per_head.sum(dim=-1, keepdim=True).clamp_min(1e-8)
+        target = per_head.mean(dim=1)
         return target / target.sum(dim=-1, keepdim=True).clamp_min(1e-8)
 
     @torch.no_grad()

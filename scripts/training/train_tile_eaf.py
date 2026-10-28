@@ -376,6 +376,12 @@ def main() -> None:
     )
     parser.add_argument("--source-layer", type=int, default=2)
     parser.add_argument("--target-layer", type=int, default=None)
+    parser.add_argument(
+        "--target-mode", choices=("head_mean", "head_mean_patchnorm"), default="head_mean",
+        help="Final-layer CLS-attention target: head mean (frozen recipe) or per-head patch-renormalised mean",
+    )
+    parser.add_argument("--target-heads", type=int, nargs="*", default=None,
+                        help="Optional head subset for the target (default: all heads)")
     parser.add_argument("--hidden", type=int, default=256)
     parser.add_argument("--n-heads", type=int, default=4)
     parser.add_argument("--n-layers", type=int, default=2)
@@ -520,7 +526,11 @@ def main() -> None:
         print(f"Teacher checkpoint: missing={len(missing)} unexpected={len(unexpected)}")
     for parameter in backbone.parameters():
         parameter.requires_grad_(False)
-    teacher = OnlineAttentionTeacher(backbone, adapter, args.source_layer, target_layer)
+    if args.target_cache_index and (args.target_mode != "head_mean" or args.target_heads):
+        raise ValueError("--target-mode/--target-heads change the target; they need the online teacher "
+                         "(omit --target-cache-index, whose cached final_attention uses head_mean)")
+    teacher = OnlineAttentionTeacher(backbone, adapter, args.source_layer, target_layer,
+                                     target_mode=args.target_mode, target_heads=args.target_heads)
 
     split_records = load_wsi_manifest(
         args.manifest,

@@ -686,6 +686,110 @@ description = "Full Prov-GigaPath tile encoder (2x2 256 px @ 20x) + full GigaPat
 [experiments.wsi_eval_downstream_gigapath.variants.eaf_final]
 description = "Tile-EAF src02_keep15 + WSI-EAF src01_keep15 on Prov-GigaPath."
 
+# dune runner, phase D2 (2026-10-20; host = dune): UNI2-h Tile-EAF diagnosis + fix (user-approved exception to
+# "other FMs inherit the frozen recipe"). The old run reached rho 0.534 (CONCH ~0.8) and its distillation stopped at
+# epoch 12 (early stopping). Candidate fixes, selected by tile_attention_predictability_v1/uni2h BEFORE training:
+#   src02_patchnorm -- target renormalised over patch tokens per head before the head mean (removes the CLS/register
+#                      share per head; --target-mode head_mean_patchnorm, online teacher, no target cache)
+#   src02_headsel   -- target averaged over the heads with low register mass (--target-heads, list recorded in run.json)
+#   src04 / src06   -- default target, later source layer (cached targets usable)
+# Only the selected variant(s) are trained; the rest stay declared but unused. Same recipe otherwise
+# (tiles_per_wsi 500, 20 epochs, case-grouped split val_fraction 0.10 / split_seed 42).
+[experiments.tile_forecaster_uni2h_v2]
+family = "tile_eaf"
+stage = "forecaster"
+status = "ready"
+dataset_id = "histai_core_v1"
+tile_encoder = "uni2h"
+description = "UNI2-h Tile-EAF forecaster, register-token-aware target or later source layer (fix of tile_forecaster_uni2h/src02)."
+notes = "host = dune; dune_runner phase D2."
+
+[experiments.tile_forecaster_uni2h_v2.variants.src02_patchnorm]
+source_layer = 2
+target_mode = "head_mean_patchnorm"
+model_name = "uni2h"
+
+[experiments.tile_forecaster_uni2h_v2.variants.src02_headsel]
+source_layer = 2
+target_mode = "head_mean"
+model_name = "uni2h"
+
+[experiments.tile_forecaster_uni2h_v2.variants.src04]
+source_layer = 4
+target_mode = "head_mean"
+model_name = "uni2h"
+
+[experiments.tile_forecaster_uni2h_v2.variants.src06]
+source_layer = 6
+target_mode = "head_mean"
+model_name = "uni2h"
+
+# Stage 2 for the selected v2 forecaster: LoRA distillation at keep 0.15, 20 full epochs (early stopping disabled via
+# --early-stopping-patience 20, as requested: the old run stopped at 12). Otherwise distill_tile_encoder.py defaults
+# as in tile_joint_source_keep_uni2h/src02_keep15.
+[experiments.tile_joint_source_keep_uni2h_v2]
+family = "tile_eaf"
+stage = "distillation"
+status = "ready"
+dataset_id = "histai_core_v1"
+tile_encoder = "uni2h"
+description = "Stage-2 pruned UNI2-h tile encoder at 15% keep from the selected tile_forecaster_uni2h_v2 forecaster, 20 epochs."
+notes = "host = dune; dune_runner phase D2. forecaster = checkpoints/tile_eaf/forecaster/tile_forecaster_uni2h_v2/<variant>/seed_42/best.pt"
+
+[experiments.tile_joint_source_keep_uni2h_v2.variants.src02_patchnorm_keep15]
+prune_layer = 2
+keep_ratio = 0.15
+epochs = 20
+early_stopping_patience = 20
+model_name = "uni2h"
+
+[experiments.tile_joint_source_keep_uni2h_v2.variants.src02_headsel_keep15]
+prune_layer = 2
+keep_ratio = 0.15
+epochs = 20
+early_stopping_patience = 20
+model_name = "uni2h"
+
+[experiments.tile_joint_source_keep_uni2h_v2.variants.src04_keep15]
+prune_layer = 4
+keep_ratio = 0.15
+epochs = 20
+early_stopping_patience = 20
+model_name = "uni2h"
+
+[experiments.tile_joint_source_keep_uni2h_v2.variants.src06_keep15]
+prune_layer = 6
+keep_ratio = 0.15
+epochs = 20
+early_stopping_patience = 20
+model_name = "uni2h"
+
+# Phase D3: THUNDER (15 datasets) Full UNI2-h vs the old (tile_joint_source_keep_uni2h/src02_keep15) and the fixed
+# (tile_joint_source_keep_uni2h_v2/<selected>) Tile-EAF students. H-optimus-0/1 not accessible (HF 403) -> skipped.
+[experiments.tile_eval_thunder_uni2h]
+family = "tile_eaf"
+stage = "evaluation"
+status = "ready"
+dataset_id = "thunder"
+tile_encoder = "uni2h"
+description = "THUNDER Full UNI2-h vs Tile-EAF UNI2-h students (old src02_keep15 and the D2 fix). Embedding = class token for every arm."
+notes = "host = dune; dune_runner phase D3."
+
+[experiments.tile_eval_thunder_uni2h.variants.full]
+method = "full"
+model_name = "uni2h"
+
+[experiments.tile_eval_thunder_uni2h.variants.old_src02_keep15]
+method = "eaf_lora"
+keep_ratio = 0.15
+prune_layer = 2
+model_name = "uni2h"
+
+[experiments.tile_eval_thunder_uni2h.variants.fix_keep15]
+method = "eaf_lora"
+keep_ratio = 0.15
+model_name = "uni2h"
+
 # SUPERVISED ORACLES (label-using upper bounds; AGENTS.md). docs/supervised_oracles.md
 [experiments.tile_supervised_oracles_conch15]
 family = "tile_eaf"
