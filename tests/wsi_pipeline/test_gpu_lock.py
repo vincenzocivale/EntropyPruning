@@ -25,6 +25,18 @@ def test_detects_competing_project_gpu_pipelines_but_not_tools():
     assert [r["pid"] for r in bad] == [200, 201]
 
 
+def test_explicit_cpu_device_is_not_a_competitor():
+    rows = _rows("python scripts/features/export_baseline_embeddings.py --method grid --readout titan --device cpu",
+                 "python scripts/features/export_baseline_embeddings.py --readout titan --device cuda:0")
+    assert [r["pid"] for r in gl.competing_project_processes(rows, self_pid=100)] == [201]
+
+
+def test_ssh_to_remote_host_is_not_a_competitor():
+    rows = _rows("ssh -o BatchMode=yes dune cd ~/EAF && python scripts/eaf.py cache tile --device cuda:0",
+                 "python scripts/eaf.py cache tile --device cuda:0")
+    assert [r["pid"] for r in gl.competing_project_processes(rows, self_pid=100)] == [201]
+
+
 def test_own_process_tree_is_never_a_competitor():
     rows = [{"pid": 100, "ppid": 1, "etime": "0:01", "cmd": "python scripts/ops/gpu_job.py"},
             {"pid": 101, "ppid": 100, "etime": "0:01", "cmd": "python scripts/features/export_wsi_eaf_embeddings.py"}]
@@ -107,3 +119,11 @@ def test_refused_job_does_not_wipe_the_holders_record(tmp_path, monkeypatch):
                     pass
         assert json.loads((tmp_path / "locks" / "eaf_gpu.lock").read_text().splitlines()[-1])["job"] == "holder"
         assert os.environ.get("EAF_GPU_LOCK_HELD") == "1"   # the holder's flag survives the refusal
+
+
+def test_file_copies_are_not_competitors():
+    """rsync/scp of pipeline data (the '-e ssh' contains 'sh ' and the paths contain markers) never use this GPU."""
+    rows = _rows("rsync -a --partial -e ssh -o BatchMode=yes /data2/home/vcivale/data/WSI/datasets dune:/data/WSI/",
+                 "/usr/bin/scp -r /data2/home/vcivale/data/WSI/caches/tile_eaf dune:/x",
+                 "python scripts/eaf.py cache tile --device cuda:0")
+    assert [r["pid"] for r in gl.competing_project_processes(rows, self_pid=100)] == [202]

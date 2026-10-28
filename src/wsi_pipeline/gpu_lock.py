@@ -26,6 +26,8 @@ PROJECT_GPU_MARKERS = (
 )
 # processes that mention a marker but are NOT GPU pipelines (editors, greps, this guard itself, tests)
 IGNORED_PROCESS_MARKERS = ("gpu_job.py", "gpu_lock", "pytest", "grep ", "pgrep", "ps -eo", "nvidia-smi", "vim", "less ", "tail ", "git ")
+# explicit CPU device flags: such a pipeline never touches the GPU (e.g. CPU baseline exports with `--readout titan`)
+CPU_DEVICE_MARKERS = ("--device cpu", "--device=cpu")
 
 
 class GpuBusyError(RuntimeError):
@@ -76,7 +78,9 @@ def _descendants(rows, pid):
 def competing_project_processes(rows=None, self_pid=None, markers=PROJECT_GPU_MARKERS) -> list:
     """Running processes of this user that look like project GPU pipelines.
 
-    Excluded: this process, its ancestors (the launching shell) and its own descendants. Everything else matching a marker
+    Excluded: this process, its ancestors (the launching shell), its own descendants, commands with an explicit
+    ``--device cpu`` and ``ssh`` commands (they run on another host), ``rsync``/``scp`` (file copies, e.g.
+    ``rsync -e ssh .../datasets dune:``). Everything else matching a marker
     counts, including daemonised jobs re-parented to init.
     """
     rows = _ps_lines() if rows is None else rows
@@ -87,7 +91,9 @@ def competing_project_processes(rows=None, self_pid=None, markers=PROJECT_GPU_MA
         if r["pid"] in own:
             continue
         low = r["cmd"].lower()
-        if any(m in low for m in IGNORED_PROCESS_MARKERS):
+        if any(m in low for m in IGNORED_PROCESS_MARKERS) or any(m in low for m in CPU_DEVICE_MARKERS):
+            continue
+        if low.split(None, 1)[0].rsplit("/", 1)[-1] in ("ssh", "rsync", "scp"):  # remote host / data copy: no GPU here
             continue
         if any(m in low for m in markers) and ("python" in low or "trident" in low or "bash" in low or "sh " in low):
             bad.append(r)
