@@ -74,7 +74,8 @@ from src.evaluation.checkpoints import _load_pruned_titan, _load_wsi_forecaster 
 # ambiguous name like "default downstream".
 #
 # - EVALUATOR_STRICT_LINEAR_PROBE: PRIMARY protocol. Frozen embedding ->
-#   StandardScaler (train-only fit) -> LogisticRegression -> predictions. No
+#   LogisticRegression(C=0.5, balanced, max_iter=10000; Patho-Bench default,
+#   no scaler) -> predictions. No
 #   hidden layers, no fine-tuning. Implemented by `evaluate_linear_probe`
 #   (within-cohort) and `evaluate_train_test` (external TCGA->CPTAC), and by
 #   `src/wsi_pipeline/pathobench_eval.py::evaluate_pathobench_classification`
@@ -323,19 +324,15 @@ def canonical_task_name(name: str) -> str:
     return _TASK_ALIASES.get(key, key)
 
 
-# The single LogisticRegression configuration used by every strict-linear-probe
-# call site in this repo (evaluate_train_test here, evaluate_linear_probe
-# below, and src/wsi_pipeline/pathobench_eval.py::evaluate_classification_fold)
-# -- Section 3 of the spec requires FF and EE runs to see identical
-# hyperparameters, so this dict (plus `seed` per call) is the one place that
-# can change them, and every caller records it verbatim in result provenance.
-STRICT_LINEAR_PROBE_LOGREG_KWARGS: dict = {"max_iter": 2000, "class_weight": "balanced", "solver": "lbfgs", "C": 1.0}
-
-
-def _strict_linear_probe_classifier(seed: int):
-    from sklearn.linear_model import LogisticRegression
-
-    return LogisticRegression(random_state=seed, **STRICT_LINEAR_PROBE_LOGREG_KWARGS)
+# The strict-linear-probe recipe has ONE definition, shared by every call site in
+# the repo: src/wsi_pipeline/pathobench_eval.py (the Patho-Bench default,
+# LogisticRegression(C=0.5, class_weight="balanced", max_iter=10000) on raw
+# embeddings, no scaler; corrected 2026-10-09). FF and EE runs see identical
+# hyperparameters and every caller records them verbatim in result provenance.
+from src.wsi_pipeline.pathobench_eval import (  # noqa: E402
+    STRICT_LINEAR_PROBE_LOGREG_KWARGS,
+    strict_linear_probe_classifier as _strict_linear_probe_classifier,
+)
 
 
 def evaluate_train_test(
@@ -345,11 +342,11 @@ def evaluate_train_test(
     """Fit once on `train`, evaluate once on disjoint `test` -- no CV, no shared
     patients possible since train/test come from different cohorts. This is
     the PRIMARY external_v1 (TCGA -> CPTAC) protocol, `strict_linear_probe`:
-    frozen embedding -> train-only StandardScaler -> LogisticRegression ->
-    frozen classifier scored on CPTAC. CPTAC never influences scaler fit,
-    classifier fit, or hyperparameters."""
+    frozen raw embedding -> LogisticRegression (Patho-Bench default) ->
+    frozen classifier scored on CPTAC. CPTAC never influences the classifier
+    fit or hyperparameters."""
     from sklearn.metrics import accuracy_score, average_precision_score, f1_score, roc_auc_score
-    from sklearn.preprocessing import LabelEncoder, StandardScaler
+    from sklearn.preprocessing import LabelEncoder
 
     encoder = LabelEncoder()
     encoder.fit(np.concatenate([y_train_labels, y_test_labels]))
@@ -358,8 +355,7 @@ def evaluate_train_test(
     if len(np.unique(y_train)) < 2 or len(np.unique(y_test)) < 2:
         return {"status": "skipped", "reason": "train or test split lacks one class"}
 
-    scaler = StandardScaler().fit(X_train)  # train-only fit; X_test never seen here
-    X_train_s, X_test_s = scaler.transform(X_train), scaler.transform(X_test)
+    X_train_s, X_test_s = X_train, X_test  # raw embeddings (Patho-Bench default, no scaler)
     clf = _strict_linear_probe_classifier(seed)
     clf.fit(X_train_s, y_train)
     preds = clf.predict(X_test_s)
@@ -552,7 +548,7 @@ def evaluate_fig2_protocol(
 
 def evaluate_linear_probe(X: np.ndarray, y_labels: np.ndarray, groups: np.ndarray, *, folds: int, seed: int) -> dict:
     from sklearn.metrics import accuracy_score, average_precision_score, f1_score, roc_auc_score
-    from sklearn.preprocessing import LabelEncoder, StandardScaler
+    from sklearn.preprocessing import LabelEncoder
 
     encoder = LabelEncoder()
     y = encoder.fit_transform(y_labels)
@@ -565,8 +561,7 @@ def evaluate_linear_probe(X: np.ndarray, y_labels: np.ndarray, groups: np.ndarra
     for train_idx, test_idx in splits:
         if len(np.unique(y[train_idx])) < 2 or len(np.unique(y[test_idx])) < 2:
             return {"status": "skipped", "reason": "a patient-disjoint fold lacks one class"}
-        scaler = StandardScaler().fit(X[train_idx])
-        X_train, X_test = scaler.transform(X[train_idx]), scaler.transform(X[test_idx])
+        X_train, X_test = X[train_idx], X[test_idx]  # raw embeddings (Patho-Bench default, no scaler)
         clf = _strict_linear_probe_classifier(seed)
         clf.fit(X_train, y[train_idx])
         preds = clf.predict(X_test)

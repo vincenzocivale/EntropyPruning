@@ -135,7 +135,7 @@ def test_config_validation_raises(tmp_path):
 
 
 def test_logreg_kwargs_match_downstream():
-    assert eb.LOGREG_KWARGS == eb.load_downstream_module().STRICT_LINEAR_PROBE_LOGREG_KWARGS
+    assert eb.LOGREG_KWARGS is eb.load_downstream_module().STRICT_LINEAR_PROBE_LOGREG_KWARGS
 
 
 # ------------------------------------------------------------------- plans

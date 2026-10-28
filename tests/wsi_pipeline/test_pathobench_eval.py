@@ -105,14 +105,14 @@ def test_pathobench_classification_carries_strict_linear_probe_identity_and_prov
     assert out["evaluator"] != "eagle_fig2_mlp"
     assert out["aggregation_method"] == "mean_per_fold_metric"
     assert out["classifier_hyperparameters"] == {
-        "max_iter": 2000, "class_weight": "balanced", "solver": "lbfgs", "C": 1.0, "random_state": 7,
-    }
+        "C": 0.5, "class_weight": "balanced", "max_iter": 10000, "solver": "lbfgs", "random_state": 7,
+    }  # official Patho-Bench linear-probe default (corrected 2026-10-09)
 
 
 def test_pathobench_logreg_hyperparameters_match_evaluate_wsi_downstream_module() -> None:
     """Section 3: FF and EE runs (and every strict-linear call site) must see
-    identical LogisticRegression hyperparameters. This locks the two
-    duplicated constant dicts together so a future edit to one is caught."""
+    identical LogisticRegression hyperparameters: evaluate_wsi_downstream.py
+    must re-export the one definition in pathobench_eval."""
     import importlib.util
     import sys as _sys
     from pathlib import Path as _Path
@@ -124,7 +124,7 @@ def test_pathobench_logreg_hyperparameters_match_evaluate_wsi_downstream_module(
     pytest.importorskip("h5py")
     _sys.modules["evaluate_wsi_downstream_for_test"] = module
     spec.loader.exec_module(module)  # type: ignore[union-attr]
-    assert module.STRICT_LINEAR_PROBE_LOGREG_KWARGS == pbe.STRICT_LINEAR_PROBE_LOGREG_KWARGS
+    assert module.STRICT_LINEAR_PROBE_LOGREG_KWARGS is pbe.STRICT_LINEAR_PROBE_LOGREG_KWARGS
 
 
 def test_survival_dispatch_is_not_ready_with_reason() -> None:

@@ -268,14 +268,13 @@ def test_strict_linear_probe_train_test_reports_auprc_matching_sklearn_same_posi
     assert "auprc" in result
 
     from sklearn.linear_model import LogisticRegression
-    from sklearn.preprocessing import LabelEncoder, StandardScaler
+    from sklearn.preprocessing import LabelEncoder
 
     encoder = LabelEncoder().fit(np.concatenate([y_train, y_test]))
     y_tr, y_te = encoder.transform(y_train), encoder.transform(y_test)
-    scaler = StandardScaler().fit(X_train)
     clf = LogisticRegression(random_state=1, **STRICT_LINEAR_PROBE_LOGREG_KWARGS)
-    clf.fit(scaler.transform(X_train), y_tr)
-    proba = clf.predict_proba(scaler.transform(X_test))[:, 1]
+    clf.fit(X_train, y_tr)  # raw embeddings, no scaler (Patho-Bench default)
+    proba = clf.predict_proba(X_test)[:, 1]
     expected_auprc = float(average_precision_score(y_te, proba))
     expected_auroc = result["auroc"]
     assert result["auprc"] == pytest.approx(expected_auprc)

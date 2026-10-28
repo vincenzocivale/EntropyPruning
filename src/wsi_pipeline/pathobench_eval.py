@@ -27,16 +27,27 @@ FoldSemantics = Literal["k_fold", "monte_carlo"]
 # Canonical evaluator identity for this module's classification dispatch --
 # PathoBench classification is scored under the same PRIMARY strict-linear
 # protocol as evaluate_wsi_downstream.py's evaluate_linear_probe/
-# evaluate_train_test (frozen embedding -> train-only StandardScaler ->
-# LogisticRegression), never eagle_fig2_mlp.
+# evaluate_train_test (frozen raw embedding -> LogisticRegression, Patho-Bench
+# default), never eagle_fig2_mlp.
 EVALUATOR_STRICT_LINEAR_PROBE = "strict_linear_probe"
 
-# Same LogisticRegression configuration as
-# scripts/evaluation/evaluate_wsi_downstream.py::STRICT_LINEAR_PROBE_LOGREG_KWARGS
-# -- duplicated (not imported) because scripts/ is not an importable package
-# (see metadata_registry.py's _TASK_ALIASES comment for the same convention).
-# Both must be changed together.
-STRICT_LINEAR_PROBE_LOGREG_KWARGS: dict = {"max_iter": 2000, "class_weight": "balanced", "solver": "lbfgs", "C": 1.0}
+# THE single strict-linear-probe definition for the whole repo (PathoBench panel/extension,
+# evaluate_wsi_downstream.py, tcga_benchmark, external_benchmark all import it).
+# = the official Patho-Bench linear-probe default (mahmoodlab/Patho-Bench @ 660e770):
+#   advanced_usage/configs/linprobe/linprobe.yaml:1-10   COST 0.5, BALANCED True
+#   patho_bench/ExperimentFactory.py:82                   max_iter=10000
+#   patho_bench/experiments/LinearProbeExperiment.py:71-78 LogisticRegression(C, max_iter, class_weight="balanced"), lbfgs default
+# Raw (unscaled) slide embeddings -- Patho-Bench applies no StandardScaler.
+# Corrected 2026-10-09; the previous C=1 + train-only StandardScaler recipe under-regularised
+# 768-d TITAN embeddings and every result produced with it is invalid.
+STRICT_LINEAR_PROBE_LOGREG_KWARGS: dict = {"C": 0.5, "class_weight": "balanced", "max_iter": 10000, "solver": "lbfgs"}  # lbfgs = sklearn default, explicit
+STRICT_LINEAR_PROBE_PREPROCESSING = "none (raw embeddings, Patho-Bench default; no scaler)"
+
+
+def strict_linear_probe_classifier(seed: int):
+    from sklearn.linear_model import LogisticRegression
+
+    return LogisticRegression(random_state=seed, **STRICT_LINEAR_PROBE_LOGREG_KWARGS)
 
 # PathoBench convention observed in this repo's local splits: 5 columns are a
 # genuine k-fold CV partition; the datasets that instead use resampling
@@ -121,9 +132,8 @@ def evaluate_classification_fold(
     consistency across the codebase, but each PathoBench fold is scored
     independently (no CV re-split), per the official protocol."""
     import numpy as np
-    from sklearn.linear_model import LogisticRegression
     from sklearn.metrics import accuracy_score, roc_auc_score
-    from sklearn.preprocessing import LabelEncoder, StandardScaler
+    from sklearn.preprocessing import LabelEncoder
 
     train_ids, test_ids = split.train_test_ids(fold_column)
     label_by_id = {r.slide_id: r.label for r in split.rows}
@@ -141,15 +151,13 @@ def evaluate_classification_fold(
 
     X_train = np.stack([embeddings[i] for i in train_ids])
     X_test = np.stack([embeddings[i] for i in test_ids])
-    scaler = StandardScaler().fit(X_train)
-    clf = LogisticRegression(random_state=seed, **STRICT_LINEAR_PROBE_LOGREG_KWARGS)
-    clf.fit(scaler.transform(X_train), encoder.transform(y_train_raw))
+    clf = strict_linear_probe_classifier(seed).fit(X_train, encoder.transform(y_train_raw))
 
     y_test = encoder.transform(y_test_raw)
-    preds = clf.predict(scaler.transform(X_test))
+    preds = clf.predict(X_test)
     result = FoldResult(fold_column, "ok", len(train_ids), len(test_ids), accuracy=float(accuracy_score(y_test, preds)))
     if len(encoder.classes_) == 2 and len(set(y_test)) == 2:
-        proba = clf.predict_proba(scaler.transform(X_test))[:, 1]
+        proba = clf.predict_proba(X_test)[:, 1]
         result = FoldResult(fold_column, "ok", len(train_ids), len(test_ids), auroc=float(roc_auc_score(y_test, proba)), accuracy=result.accuracy)
     return result
 

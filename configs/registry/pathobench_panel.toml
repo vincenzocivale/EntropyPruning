@@ -14,7 +14,10 @@ version = 1
 # Protocol summary (see src/wsi_pipeline/pathobench_panel.py):
 #   * OFFICIAL splits only (k=all.tsv fold_i columns: 5 = k-fold partition, 50 = independent Monte-Carlo
 #     resamples). The files carry no validation column -> hyperparameters are fixed a priori
-#     (STRICT_LINEAR_PROBE_LOGREG_KWARGS: balanced logistic regression, C=1, train-only StandardScaler).
+#     (STRICT_LINEAR_PROBE_LOGREG_KWARGS = the official Patho-Bench linear-probe default: LogisticRegression(C=0.5,
+#     class_weight="balanced", max_iter=10000) on raw embeddings, no scaler; mahmoodlab/Patho-Bench@660e770).
+#   * NOTE 2026-10-09: probe corrected 2026-10-09 to the Patho-Bench default; previous C=1+scaler results invalid.
+#     TITAN patch_size_lv0 also corrected the same day to the per-slide lattice step (was hard-coded 512).
 #   * PRIMARY aggregation: k-fold -> pooled out-of-fold score per case; Monte-Carlo -> per-case mean of the
 #     probabilities over the folds in which it was held out; metrics on the pooled per-case scores.
 #     Mean-over-folds of per-fold metrics is reported as secondary descriptive columns.

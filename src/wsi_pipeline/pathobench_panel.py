@@ -5,8 +5,9 @@ Protocol (fixed before any performance was seen; see configs/registry/pathobench
 * OFFICIAL `k=all.tsv` splits only (fold_0..fold_{k-1}; 5 columns = k-fold partition, 50 columns =
   independent Monte-Carlo resamples, read via `pathobench_eval.classify_fold_semantics`). Never regenerated.
 * Same samples / cases / labels / folds for Full and EAF (one sample table feeds both; asserted).
-* CLASSIFICATION probe = the repo's strict linear probe (`pathobench_eval.STRICT_LINEAR_PROBE_LOGREG_KWARGS`,
-  train-only StandardScaler). No validation column exists in the official files -> hyper-parameters fixed a priori.
+* CLASSIFICATION probe = the repo's strict linear probe (`pathobench_eval.STRICT_LINEAR_PROBE_LOGREG_KWARGS`)
+  = the Patho-Bench default LogisticRegression(C=0.5, balanced, max_iter=10000) on raw embeddings, no scaler
+  (corrected 2026-10-09; the previous C=1 + StandardScaler results are invalid). No validation column exists in the official files -> hyper-parameters fixed a priori.
 * PRIMARY aggregation: k-fold -> pooled out-of-fold score of each case; Monte-Carlo -> per-case mean of the
   probabilities over the folds where it was held out. Metrics on the pooled per-case scores. The mean over folds
   of per-fold metrics is reported as SECONDARY descriptive columns.
@@ -44,7 +45,8 @@ import numpy as np
 
 from src.wsi_pipeline import external_benchmark as eb
 from src.wsi_pipeline.paired_comparison import PairedComparisonError
-from src.wsi_pipeline.pathobench_eval import STRICT_LINEAR_PROBE_LOGREG_KWARGS, classify_fold_semantics
+from src.wsi_pipeline.pathobench_eval import (STRICT_LINEAR_PROBE_LOGREG_KWARGS, STRICT_LINEAR_PROBE_PREPROCESSING,
+                                              classify_fold_semantics, strict_linear_probe_classifier)
 from src.wsi_pipeline.repeated_cv_bootstrap import draw_patient_weights, weighted_metrics
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -622,18 +624,17 @@ def validate_metrics(seed: int = 0, atol: float = 1e-9) -> dict[str, Any]:
 
 
 def fit_predict_fold(X_tr: np.ndarray, y_tr: np.ndarray, X_te: np.ndarray, n_classes: int, seed: int) -> tuple[np.ndarray, bool]:
-    """Strict linear probe: StandardScaler fit on TRAIN only + balanced LogisticRegression (frozen kwargs).
-    -> (proba (n_te, K), scaler_fit_on_train_only)."""
-    from sklearn.linear_model import LogisticRegression
-    from sklearn.preprocessing import StandardScaler
-
-    scaler = StandardScaler().fit(X_tr)
-    train_only = bool(np.allclose(scaler.mean_, X_tr.astype(np.float64).mean(0), atol=1e-6))
-    clf = LogisticRegression(random_state=seed, **STRICT_LINEAR_PROBE_LOGREG_KWARGS)
-    clf.fit(scaler.transform(X_tr), y_tr)
+    """Strict linear probe = Patho-Bench default (`pathobench_eval.strict_linear_probe_classifier`, raw embeddings,
+    no scaler). -> (proba (n_te, K), train_only); nothing is fit outside the train fold, so train_only is always True."""
+    clf = strict_linear_probe_classifier(seed).fit(X_tr, y_tr)
     P = np.zeros((X_te.shape[0], n_classes))
-    P[:, clf.classes_.astype(int)] = clf.predict_proba(scaler.transform(X_te))
-    return P, train_only
+    P[:, clf.classes_.astype(int)] = clf.predict_proba(X_te)
+    return P, True
+
+
+#: rep -> fit(dataset, tbl, train_idx, test_idx, y_train, n_classes, seed) -> (proba (n_te, K), ok). Per-task trained
+#: aggregators (e.g. TC-SSA, src/wsi_pipeline/tc_ssa.py) replace the linear probe for their own rep only; same folds/metrics.
+REP_FITTERS: dict[str, Callable] = {}
 
 
 @dataclass
@@ -1157,7 +1158,7 @@ def _execute(cfg, plans, out_dir, data_root, res, n_bootstrap, seeds, load_embed
                      "percentile 2.5/97.5, delta = EAF - Full, replicates that lose a class recorded invalid",
         "aggregation_primary": "k_fold: pooled out-of-fold score per case; monte_carlo: per-case mean probability over held-out folds",
         "aggregation_secondary": "mean/sd over folds of per-fold metrics",
-        "probe": {"kwargs": STRICT_LINEAR_PROBE_LOGREG_KWARGS, "scaler": "StandardScaler fit on fold-train only",
+        "probe": {"kwargs": STRICT_LINEAR_PROBE_LOGREG_KWARGS, "preprocessing": STRICT_LINEAR_PROBE_PREPROCESSING,
                   "hyperparameters": "fixed a priori (official splits have no validation column)"},
         "eligibility": {"classification": [cfg.cls_min_excluded_below, cfg.cls_min_primary], "survival": [cfg.surv_min_excluded_below, cfg.surv_min_primary]},
         "min_cache_coverage": cfg.min_cache_coverage,

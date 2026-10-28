@@ -15,8 +15,8 @@ held-out TCGA fold is the validation set for early stopping (best val loss), 5
 models; each model scores CPTAC once; the 5 probabilities are averaged and ONE
 metric set is computed on CPTAC. The whole pipeline is repeated for several head
 seeds (fold split + init). Secondary/sensitivity (classifier="logreg"): strict
-linear probe (train-only scaler + balanced logistic regression on the pooled TCGA
-train set, scored once on CPTAC).
+linear probe (Patho-Bench default: balanced logistic regression, C=0.5, raw embeddings,
+no scaler, on the pooled TCGA train set, scored once on CPTAC).
 
 Paired uncertainty, TASK level: `repeated_cv_bootstrap.paired_delta_repeated_cv_patient_clustered`
 with ONE shared CPTAC patient (case) resample per replicate, delta averaged over seeds (paired_deltas.csv).
@@ -68,9 +68,9 @@ VALID_EQUIVALENCE = ("pending_audit", "verified_equivalent", "partially_equivale
 VALID_LABEL_SOURCES = ("standard", "cptac_harmonized")
 VALID_STATUS = ("candidate", "included", "excluded")
 
-# Duplicate of evaluate_wsi_downstream.STRICT_LINEAR_PROBE_LOGREG_KWARGS (scripts/ is not
-# a package); a unit test asserts they stay identical.
-LOGREG_KWARGS: dict = {"max_iter": 2000, "class_weight": "balanced", "solver": "lbfgs", "C": 1.0}
+# The repo's one strict linear probe (Patho-Bench default, raw embeddings, no scaler).
+from src.wsi_pipeline.pathobench_eval import STRICT_LINEAR_PROBE_LOGREG_KWARGS as LOGREG_KWARGS  # noqa: E402
+from src.wsi_pipeline.pathobench_eval import strict_linear_probe_classifier  # noqa: E402
 
 PREDICTION_FIELDS = ("task_id", "classifier", "seed", "fold_or_ensemble", "representation", "slide_id", "patient_id", "y_true", "y_score")
 TASK_RESULT_FIELDS = (
@@ -581,13 +581,8 @@ def run_mlp_seed(X_tr: np.ndarray, y_tr: np.ndarray, groups_tr: np.ndarray, X_te
 
 
 def run_logreg(X_tr: np.ndarray, y_tr: np.ndarray, X_te: np.ndarray, *, seed: int):
-    from sklearn.linear_model import LogisticRegression
-    from sklearn.preprocessing import StandardScaler
-
-    scaler = StandardScaler().fit(X_tr)                            # pooled TCGA train only
-    clf = LogisticRegression(random_state=seed, **LOGREG_KWARGS).fit(scaler.transform(X_tr), y_tr)
-    ok = bool(np.allclose(scaler.mean_, X_tr.mean(axis=0), atol=1e-4)) and int(scaler.n_samples_seen_) == len(X_tr)
-    return clf.predict_proba(scaler.transform(X_te))[:, 1], ok
+    clf = strict_linear_probe_classifier(seed).fit(X_tr, y_tr)   # pooled TCGA train only; raw embeddings, no scaler
+    return clf.predict_proba(X_te)[:, 1], True
 
 
 def _chk(task_id, classifier, seed, fold, check, passed, detail="") -> dict[str, Any]:

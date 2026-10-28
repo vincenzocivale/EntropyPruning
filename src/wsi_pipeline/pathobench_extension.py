@@ -32,7 +32,7 @@ import numpy as np
 
 from src.wsi_pipeline import external_benchmark as eb
 from src.wsi_pipeline import pathobench_panel as pp
-from src.wsi_pipeline.pathobench_eval import STRICT_LINEAR_PROBE_LOGREG_KWARGS
+from src.wsi_pipeline.pathobench_eval import STRICT_LINEAR_PROBE_LOGREG_KWARGS, STRICT_LINEAR_PROBE_PREPROCESSING
 
 REPO_ROOT = pp.REPO_ROOT
 DEFAULT_CONFIG = REPO_ROOT / "configs" / "registry" / "pathobench_extension.toml"
@@ -502,7 +502,7 @@ def _run(ec, plans, group, out_dir, data_root, res, n_bootstrap, seeds, load_emb
         "bootstrap": "case-clustered, ONE shared case draw per replicate for Full and EAF (repeated_cv_bootstrap.draw_patient_weights), "
                      "percentile 2.5/97.5, delta = EAF - Full, replicates that lose a class recorded invalid",
         "aggregation_primary": "k_fold: pooled out-of-fold score per case; monte_carlo: per-case mean probability over held-out folds",
-        "probe": {"kwargs": STRICT_LINEAR_PROBE_LOGREG_KWARGS, "scaler": "StandardScaler fit on fold-train only"},
+        "probe": {"kwargs": STRICT_LINEAR_PROBE_LOGREG_KWARGS, "preprocessing": STRICT_LINEAR_PROBE_PREPROCESSING},
         "eligibility": {"classification": [cfg.cls_min_excluded_below, cfg.cls_min_primary], "survival": [cfg.surv_min_excluded_below, cfg.surv_min_primary]},
         "min_cache_coverage": cfg.min_cache_coverage,
         "split_sha256": {p.task.task_id: (p.split.sha256 if p.split else None) for p in final},

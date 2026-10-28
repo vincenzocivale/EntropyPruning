@@ -15,7 +15,7 @@ scripts/evaluation/evaluate_wsi_downstream.py Section 1 and
 docs/wsi_evaluation.md):
 
 - `strict_linear_probe` (default): PRIMARY representation-quality protocol --
-  frozen embedding -> train-only StandardScaler -> LogisticRegression. Used
+  frozen raw embedding -> LogisticRegression (Patho-Bench default, C=0.5, no scaler). Used
   for external_v1 (`evaluate_train_test`) and pathobench_core_v1
   (`evaluate_pathobench_classification`, official k=all.tsv folds).
 - `eagle_fig2_mlp`: SECONDARY, EAGLE-compatible comparison protocol only (2-

@@ -370,12 +370,9 @@ def assert_no_patient_leakage(folds: list[tuple[np.ndarray, np.ndarray]], groups
 
 
 def _fit_predict_logreg(X_tr: np.ndarray, y_tr: np.ndarray, X_te: np.ndarray, seed: int) -> np.ndarray:
-    from sklearn.linear_model import LogisticRegression
+    from src.wsi_pipeline.pathobench_eval import strict_linear_probe_classifier
 
-    # Same hyperparameters as evaluate_wsi_downstream.STRICT_LINEAR_PROBE_LOGREG_KWARGS
-    # (that script is not importable as a module; keep in sync).
-    clf = LogisticRegression(random_state=seed, max_iter=2000, class_weight="balanced", solver="lbfgs", C=1.0)
-    clf.fit(X_tr, y_tr)
+    clf = strict_linear_probe_classifier(seed).fit(X_tr, y_tr)  # the repo's one probe (Patho-Bench default)
     return clf.predict_proba(X_te)[:, 1]
 
 

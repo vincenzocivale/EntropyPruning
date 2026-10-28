@@ -1,4 +1,7 @@
 version = 1
+# NOTE 2026-10-09: probe corrected 2026-10-09 to the Patho-Bench default (LogisticRegression(C=0.5, balanced,
+# max_iter=10000), raw embeddings, no scaler); previous C=1+scaler results invalid. TITAN patch_size_lv0 corrected
+# the same day to the per-slide lattice step (was hard-coded 512).
 # TCGA classification benchmark `tcga_wsi_v1` -- Full (baseline TITAN) vs EAF
 # on the SAME slides and SAME patient-disjoint folds.
 #
