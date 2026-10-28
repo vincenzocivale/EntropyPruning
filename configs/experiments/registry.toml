@@ -686,6 +686,167 @@ description = "Full Prov-GigaPath tile encoder (2x2 256 px @ 20x) + full GigaPat
 [experiments.wsi_eval_downstream_gigapath.variants.eaf_final]
 description = "Tile-EAF src02_keep15 + WSI-EAF src01_keep15 on Prov-GigaPath."
 
+# SUPERVISED ORACLES (label-using upper bounds; AGENTS.md). docs/supervised_oracles.md
+[experiments.tile_supervised_oracles_conch15]
+family = "tile_eaf"
+stage = "supervised_oracle"
+status = "blocked"
+dataset_id = "thunder"
+tile_encoder = "conch_v15"
+label_use = "supervised_oracle"
+description = "SUPERVISED token-reduction oracles trained per THUNDER task on that task's TRAIN LABELS (selection on val), frozen CONCH v1.5 (+LoRA r8 for DynamicViT/EViT; frozen for DiffRate), each in its paper's native configuration (DynamicViT rho at blocks 6/12/18; EViT keep rate at blocks 6/12/18; DiffRate FLOP target). Upper bounds, never the EAF recipe."
+notes = "scripts/training/train_tile_oracle.py --dataset <thunder dataset>; src/models/tile/supervised_oracles.py; checkpoints per dataset under checkpoint_dir/<dataset>/best.pt."
+blockers = ["User approval of the GPU budget and of the variant set (docs/supervised_oracles.md, cost table).", "hal GPU window or a dune slot after the D1 scheduler."]
+
+[experiments.tile_supervised_oracles_conch15.variants.dynamicvit_r07]
+method = "dynamicvit"
+keep_rate = 0.7
+prune_locations = [6, 12, 18]
+model_name = "titan"
+
+[experiments.tile_supervised_oracles_conch15.variants.dynamicvit_r05]
+method = "dynamicvit"
+keep_rate = 0.5
+prune_locations = [6, 12, 18]
+model_name = "titan"
+
+[experiments.tile_supervised_oracles_conch15.variants.evit_ft_k07]
+method = "evit_ft"
+keep_rate = 0.7
+prune_locations = [6, 12, 18]
+model_name = "titan"
+
+[experiments.tile_supervised_oracles_conch15.variants.evit_ft_k05]
+method = "evit_ft"
+keep_rate = 0.5
+prune_locations = [6, 12, 18]
+model_name = "titan"
+
+[experiments.tile_supervised_oracles_conch15.variants.diffrate_f687]
+method = "diffrate"
+target_flops_ratio = 0.687
+granularity = 16
+model_name = "titan"
+
+[experiments.tile_supervised_oracles_conch15.variants.diffrate_f503]
+method = "diffrate"
+target_flops_ratio = 0.503
+granularity = 16
+model_name = "titan"
+
+[experiments.tile_supervised_oracles_conch15.variants.diffrate_eafmatch]
+method = "diffrate"
+target_flops_ratio = 0.25
+granularity = 16
+model_name = "titan"
+
+# SUPERVISED ORACLES (label-using upper bounds; AGENTS.md). docs/supervised_oracles.md
+[experiments.tile_supervised_oracles_eval_thunder_conch15]
+family = "tile_eaf"
+stage = "evaluation"
+status = "blocked"
+dataset_id = "thunder"
+tile_encoder = "conch_v15"
+label_use = "supervised_oracle"
+description = "THUNDER probe suite (linear/kNN/few-shot/calibration/bootstrap/fidelity vs Full) on the embeddings of the supervised oracles of tile_supervised_oracles_conch15; accuracy-vs-compute plane with fvcore GMACs per tile. SUPERVISED ORACLES."
+notes = "scripts/evaluation/evaluate_tile_thunder_arms.py --emb-dir <derived_cache_dir of tile_supervised_oracles_conch15/<variant>/seed_42>/thunder_embeddings"
+blockers = ["User approval of the GPU budget and of the variant set (docs/supervised_oracles.md, cost table).", "hal GPU window or a dune slot after the D1 scheduler."]
+
+[experiments.tile_supervised_oracles_eval_thunder_conch15.variants.dynamicvit_r07]
+method = "dynamicvit"
+keep_rate = 0.7
+prune_locations = [6, 12, 18]
+model_name = "titan"
+arm = "dynamicvit_r07"
+
+[experiments.tile_supervised_oracles_eval_thunder_conch15.variants.dynamicvit_r05]
+method = "dynamicvit"
+keep_rate = 0.5
+prune_locations = [6, 12, 18]
+model_name = "titan"
+arm = "dynamicvit_r05"
+
+[experiments.tile_supervised_oracles_eval_thunder_conch15.variants.evit_ft_k07]
+method = "evit_ft"
+keep_rate = 0.7
+prune_locations = [6, 12, 18]
+model_name = "titan"
+arm = "evit_ft_k07"
+
+[experiments.tile_supervised_oracles_eval_thunder_conch15.variants.evit_ft_k05]
+method = "evit_ft"
+keep_rate = 0.5
+prune_locations = [6, 12, 18]
+model_name = "titan"
+arm = "evit_ft_k05"
+
+[experiments.tile_supervised_oracles_eval_thunder_conch15.variants.diffrate_f687]
+method = "diffrate"
+target_flops_ratio = 0.687
+granularity = 16
+model_name = "titan"
+arm = "diffrate_f687"
+
+[experiments.tile_supervised_oracles_eval_thunder_conch15.variants.diffrate_f503]
+method = "diffrate"
+target_flops_ratio = 0.503
+granularity = 16
+model_name = "titan"
+arm = "diffrate_f503"
+
+[experiments.tile_supervised_oracles_eval_thunder_conch15.variants.diffrate_eafmatch]
+method = "diffrate"
+target_flops_ratio = 0.25
+granularity = 16
+model_name = "titan"
+arm = "diffrate_eafmatch"
+
+[experiments.tile_competitors_hac_thunder_conch15]
+family = "tile_eaf"
+stage = "evaluation"
+status = "ready"
+dataset_id = "thunder"
+tile_encoder = "conch_v15"
+label_use = "none (label-free, training-free; S-HAC calibration on unlabelled THUNDER train images)"
+description = "Competitor: ToMe + Head-wise Attention Correction (Ichikawa et al., WACV 2026), statistical variant S-HAC, on frozen CONCH v1.5 (448 px, 784 patches, 24 blocks) in its native per-block ToMe configuration (constant r per block, CLS protected), with the paper's Prop-Attn control (same merging, no correction). All 15 THUNDER datasets, probe suite of evaluate_tile_thunder_arms.py; reference arm = Full CONCH v1.5 (linked from the D1 tile_baselines_thunder_conch15 embeddings), EAF = lora_k15 (linked)."
+notes = "src/models/tile/hac_tome.py; scripts/evaluation/extract_tile_thunder_hac.py; docs/competitors.md. Native r = 20 (paper, Table 3 ViT-L/MAE); r = 60 is the EAF-matched compute point (~71 vs 68 GMACs). Calibration: 256 train images per THUNDER dataset (seed 42), one table per r shared by all datasets. host = dune."
+
+[experiments.tile_competitors_hac_thunder_conch15.variants.full]
+method = "full"
+model_name = "titan"
+arm = "full"
+
+[experiments.tile_competitors_hac_thunder_conch15.variants.eaf_lora_k15]
+method = "eaf_lora"
+keep_ratio = 0.15
+prune_layer = 2
+model_name = "titan"
+arm = "lora_k15"
+
+[experiments.tile_competitors_hac_thunder_conch15.variants.shac_r20]
+method = "hac_shac"
+r = 20
+model_name = "titan"
+arm = "shac_r20"
+
+[experiments.tile_competitors_hac_thunder_conch15.variants.tome_r20]
+method = "hac_tome"
+r = 20
+model_name = "titan"
+arm = "tome_r20"
+
+[experiments.tile_competitors_hac_thunder_conch15.variants.shac_r60]
+method = "hac_shac"
+r = 60
+model_name = "titan"
+arm = "shac_r60"
+
+[experiments.tile_competitors_hac_thunder_conch15.variants.tome_r60]
+method = "hac_tome"
+r = 60
+model_name = "titan"
+arm = "tome_r60"
+
 # ---- WSI-level competitors, native protocols (docs/wsi_competitors_runbook.md) — appended 2026-10-22, BLOCKED until GPU authorised ----
 [experiments.wsi_competitor_gigapath_flash_native]
 family = "wsi_eaf"
