@@ -18,7 +18,7 @@ raw_format = "svs_multi_source"
 cancer_type = "multi_organ"
 availability = "available"
 cache_key = "histai_core_v1"
-notes = "Canonical EAF pretraining corpus (HISTAI+GTEx+HEST); permanently excludes TCGA. See eaf-training-corpus-policy."
+notes = "Canonical EAF pretraining corpus: HISTAI only (5,495 H&E slides, 7 cohorts; manifest conch_v15_complete_v1). GTEx is not used; HEST is evaluation-only. Permanently excludes TCGA. See eaf-training-corpus-policy."
 
 # ---- TCGA (external_v1 train cohort) ----------------------------------
 

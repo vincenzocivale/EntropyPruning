@@ -10,7 +10,17 @@ The registered HEST immune/stromal niche experiment is an additional external
 evaluation of this same frozen chain, never an EAF pretraining extension.
 
 Do not reintroduce supervised THUNDER pretraining, TCGA/HEST/GTEx EAF pretraining,
-morphology coarsening, signal-discovery branches, or competing pruning baselines.
+morphology coarsening, or signal-discovery branches.
+
+Competing efficiency methods are allowed as **evaluation-only baselines**. They never
+change the frozen EAF recipe.
+- Label-free tile baselines: random tokens, raw source-layer CLS-attention top-k, ToMe,
+  ATS/EViT off-the-shelf, reduced input resolution, smaller distilled FMs at matched FLOPs.
+- Tile selectors: EAGLE, random_k, grid, cluster_k, TTIS.
+- Supervised methods (e.g. DynamicViT trained on THUNDER labels, ABMIL top-k) are allowed
+  only as explicitly labelled supervised oracles (upper bounds).
+Register every baseline in `configs/registry/baselines.toml` and
+`configs/experiments/registry.toml`. Claims, figures and open gaps: `docs/paper_plan.md`.
 
 ## Scientific invariants
 

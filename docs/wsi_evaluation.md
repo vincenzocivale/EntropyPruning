@@ -312,6 +312,18 @@ WSI-level cache** by design (`evaluate_wsi_downstream.py` runs
 readiness auditor reports this correctly as `READY_AFTER_INFERENCE`, not as
 blocked.
 
+**TITAN geometry (corrected 2026-10-09).** Every TITAN / pruned-TITAN / token-baseline call
+uses `patch_size_lv0` = the slide's level-0 lattice step
+(`src/wsi_pipeline/patch_geometry.py::titan_patch_size_lv0`: minimum positive difference of the
+unique coords; = TRIDENT `patch_size_level0 = patch_size * src_mag // target_mag` = 512 at 20x,
+1024 at 40x, 2048 on Valentino/SURGEN), so TITAN's grid indices are contiguous. It used to be
+hard-coded to 512 (2x / 4x sparse grid on 40x / 80x cohorts). WSI-EAF was trained on HISTAI with
+512, which is the lattice step of those 20x slides; at inference the student and its
+forecaster ALiBi geometry (`alibi._infer_tile_pitch`, same rule) use the per-slide step. TITAN
+caches record the value per slide (`metadata.json: patch_size_level0`, EAF exports
+`patch_size_level0_used`). Affected caches are rebuilt in place (rebuild pending as of 2026-10-09); `tcga_v1/titan` cannot be
+(no full CONCH tile cache) and still uses 512.
+
 ## 15. Readiness audit
 
 ```bash
@@ -427,10 +439,12 @@ See `configs/registry/datasets.toml` `notes` fields (source of truth). Summary:
 - **BRACS, MUT-HET-RCC, UCLA Lung, Valentino (.tif VALENTINO subset)**: no
   known format blocker (547/547, 1291/1291, 112/112, and 136-170/each
   matched respectively).
-- **SURGEN/SR386, Valentino BRAF/MISSONI**: raw `.czi`, no CZI reader in this
-  repo yet -- not READY.
-- **CPTAC extended DICOM cohorts** (CCRCC/GBM/HNSC/OV/PDA/UCEC): case-level
-  structure plausible, slide-level mapping unresolved -- not READY.
+- **SURGEN/SR386, Valentino BRAF**: raw `.czi`, read through the CZI path (pylibCZIrw / TRIDENT `CZIWSI`); extracted and evaluated (SURGEN 2026-10-10, BRAF 2026-10-21), state `ready`. MISSONI (auxiliary) has no task and is not extracted.
+- **CPTAC extended DICOM cohorts** (CCRCC/GBM/HNSC/OV/PDA/UCEC): slide mapping VERIFIED
+  (2026-10-02); DICOM SM reading solved 2026-10-20 (`src/wsi_pipeline/dicom_sm.py`, OpenSlide 4.0.1; see the CPTAC_EXT
+  section of `wsi_dataset_catalog.md`); 19 EXTENDED task rows in `pathobench_extension_v1` group `cptac_ext`
+  (not part of `pathobench_core_v1` / `external_v1` / the panel); cache key `cptac_v1_ext`;
+  extracted and evaluated 2026-10-22 (1243 slides, Full/EAF/EAGLE arms), readiness `ready` (see `pathobench_panel_v1.md`, Extension: CPTAC extended).
 - **DHMC LUAD/CCRCC**: archives still zipped, mapping incomplete -- not READY.
 - **PANDA**: only a fraction of the 9,555 PathoBench-labeled slides are
   local as of the last audit (download in progress) -- not part of
@@ -673,24 +687,28 @@ called "default downstream" anywhere -- both are explicit strings threaded
 through the registry, `run_benchmark.py --evaluator`, and every result's
 provenance:
 
-- **`strict_linear_probe` -- PRIMARY.** Frozen embedding -> `StandardScaler`
-  fit **train-only** -> `LogisticRegression` -> predictions. No hidden
+- **`strict_linear_probe` -- PRIMARY.** Frozen raw embedding ->
+  `LogisticRegression(C=0.5, class_weight="balanced", max_iter=10000)` -> predictions,
+  no scaler: the official Patho-Bench linear-probe default
+  (mahmoodlab/Patho-Bench@660e770, `advanced_usage/configs/linprobe/linprobe.yaml`,
+  `patho_bench/ExperimentFactory.py:82`, `patho_bench/experiments/LinearProbeExperiment.py:71-78`).
+  **Probe corrected 2026-10-09 to the Patho-Bench default; previous C=1+scaler
+  results invalid.** No hidden
   layers, no upstream fine-tuning, no EAF adaptation of any kind. This is the
   representation-quality protocol: it answers "how good is this frozen
   embedding," not "how good is the biggest classifier we can fit on top of
   it." Implemented three times, once per data shape, all sharing one
   `LogisticRegression` hyperparameter set
-  (`STRICT_LINEAR_PROBE_LOGREG_KWARGS` in both
-  `scripts/evaluation/evaluate_wsi_downstream.py` and
-  `src/wsi_pipeline/pathobench_eval.py` -- duplicated, not imported, for the
-  same reason `_TASK_ALIASES` is duplicated: `scripts/` isn't an importable
-  package):
+  (ONE definition, `STRICT_LINEAR_PROBE_LOGREG_KWARGS` /
+  `strict_linear_probe_classifier` in `src/wsi_pipeline/pathobench_eval.py`,
+  imported by `evaluate_wsi_downstream.py`, `pathobench_panel`,
+  `pathobench_extension`, `tcga_benchmark` and `external_benchmark`):
   - within-cohort, no official split -> `evaluate_linear_probe`
     (patient-grouped `StratifiedGroupKFold`, `aggregation_method =
     "mean_per_fold_metric"`).
   - external TCGA -> CPTAC -> `evaluate_train_test` (single train-only fit,
     scored once on CPTAC; `aggregation_method = "single_fit_no_aggregation"`).
-    CPTAC never influences scaler fit, classifier fit, or hyperparameter
+    CPTAC never influences classifier fit, or hyperparameter
     choice.
   - PathoBench official `k=all.tsv` folds ->
     `evaluate_pathobench_classification` (`aggregation_method =
@@ -759,13 +777,18 @@ stays `NOT_READY` (`SurvivalDispatchResult`) -- no protocol is invented for
 it; its frozen FF/EE representations may still be generated independently of
 this blocker.
 
-**Result namespaces.** Each protocol's results live under a path that
+**Result namespaces.** `run_benchmark.py --execute` writes under a path that
 includes the evaluator identity, making the two protocols structurally
-impossible to mix on disk:
-`results/wsi_evaluation/strict_linear_probe/{external_v1,pathobench_core_v1}/`
-and `results/wsi_evaluation/eagle_fig2_mlp/external_v1/` (PathoBench has no
-`eagle_fig2_mlp` results directory -- that combination is rejected before any
-result would be written).
+impossible to mix on disk: `results/wsi_evaluation/<evaluator>/<benchmark>/`
+(PathoBench never gets an `eagle_fig2_mlp` directory -- that combination is
+rejected before any result would be written). UPDATE 2026-10-10: the
+previously populated `strict_linear_probe/`, `eagle_fig2_mlp/` and
+`releases/external_v1_eaf_final_v1` trees (C=1 + scaler probe, legacy 512
+geometry) were deleted; they are superseded by the external run
+`results/wsi_evaluation/tcga_cptac_external/external_v1_paper/20261010T092920Z__full_vs_eaf_keep15`
+(both logreg and EAGLE MLP arms, fixed probe; geometry=mixed: TCGA train
+legacy_512, CPTAC test per-slide) and by the PathoBench panel run in
+Section 24. Old key numbers: `results/wsi_evaluation/_superseded_key_numbers/`.
 
 **Artifact layout.** For where raw datasets, manifests, tile/WSI caches,
 training-run directories and the frozen `eaf_final` checkpoints physically
@@ -779,15 +802,28 @@ Added 2026-09-30. Full detail, exact reproduce commands and limitations are in
 `pathobench_core_v1` (Section 4) is unchanged; the panel is a separate, later
 first-tranche definition (13 tasks) and does not edit core membership.
 
-- Run `20260930T082408Z__full_vs_eaf_keep15` under
+- UPDATE 2026-10-10: re-run with the fixed Patho-Bench probe (C=0.5, balanced,
+  no scaler) on caches rebuilt with per-slide TITAN `patch_size_lv0`; the
+  2026-09-30 run (`20260930T082408Z`, C=1 + scaler, legacy 512 geometry) was
+  deleted (key numbers in `results/wsi_evaluation/_superseded_key_numbers/`).
+- Run `20261010T075207Z__full_vs_eaf_keep15` under
   `results/wsi_evaluation/pathobench_panel/pathobench_panel_v1/`: 6 of 13 tasks
   run (BRACS coarse and fine, Mut-Het-RCC BAP1/PBRM1/SETD2, UCLA
   progression_regression); 7 excluded (SURGEN x5: no cache, CZI; Valentino x2:
   minority-class rule).
 - Delta AUROC (EAF - Full; macro-AUROC OvR for BRACS), paired case-clustered 95%
-  CI: BRACS coarse +0.0047 [-0.0147, +0.0235]; BRACS fine -0.0206 [-0.0345,
-  -0.0060]; BAP1 -0.0459 [-0.0777, -0.0131]; PBRM1 +0.0021 [-0.0194, +0.0243];
-  SETD2 +0.0483 [+0.0178, +0.0772]; UCLA -0.0261 [-0.0917, +0.0465].
+  CI: BRACS coarse -0.0057 [-0.0211, +0.0098]; BRACS fine -0.0125 [-0.0242,
+  -0.0000]; BAP1 -0.0176 [-0.0332, -0.0011]; PBRM1 +0.0002 [-0.0139, +0.0139];
+  SETD2 +0.0303 [+0.0128, +0.0485]; UCLA -0.0371 [-0.1009, +0.0355].
+  Other 2026-10-10 Full-vs-EAF runs (same fixed probe): Valentino survival
+  `pathobench_extension_v1/valentino_surv/20261010T075206Z`, SURGEN
+  `pathobench_extension_v1/surgen/20261010T092957Z`, TCGA classification
+  `tcga_wsi_v1/20261010T092917Z` (caches NOT rebuilt: geometry=legacy_512 for
+  both arms, consistent), TCGA->CPTAC `external_v1_paper/20261010T092920Z`
+  (geometry=mixed). TCGA survival `tcga_survival_v1/20260929T194844Z` (Cox
+  ridge, unaffected by the probe, legacy_512) and HEST spatial
+  `hest_spatial_v1/20260929T213311Z` remain valid. Summary:
+  `results/wsi_baselines_v1/frontier/prelim_20261010/prelim_all_tasks.md`.
 - Secondary exploratory hardening (`..._hardening_v1/`): BH/Holm, retention and
   mechanical heterogeneity classes. Neutral conclusion: PathoBench shows
   heterogeneous task-specific retention rather than a systematic performance

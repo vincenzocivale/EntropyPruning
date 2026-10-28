@@ -14,20 +14,20 @@ Final states (no others exist):
 | dataset | state | raw format | slides readable / raw | coverage | next command |
 |---|---|---|---|---|---|
 | bracs | `ready` | svs |  / 547 | 1.0 |  |
-| cptac_ccrcc | `blocked_data` | dicom | 782 / 782 | 1.0000 |  |
+| cptac_ccrcc | `ready` | dicom | 782 / 782 | 1.0000 |  |
 | cptac_ccrcc_dhmc | `blocked_data` | png-in-zip + dicom_sm | 370 / 933 | 0.2423 | NO GPU COMMAND APPLIES until the data blocker is resolved. Data-completion action: obtain the original DHMC ccRCC whole-slide files (pyramid… |
-| cptac_gbm | `blocked_data` | dicom | 462 / 462 | 1.0000 |  |
-| cptac_hnscc | `blocked_data` | dicom | 390 / 390 | 1.0000 |  |
-| cptac_ov | `blocked_data` | dicom | 222 / 222 | 1.0000 |  |
-| cptac_pda | `blocked_data` | dicom | 557 / 557 | 1.0000 |  |
-| cptac_ucec | `blocked_data` | dicom | 883 / 883 | 1.0000 |  |
+| cptac_gbm | `ready` | dicom | 462 / 462 | 1.0000 |  |
+| cptac_hnscc | `ready` | dicom | 390 / 390 | 1.0000 |  |
+| cptac_ov | `ready` | dicom | 222 / 222 | 1.0000 |  |
+| cptac_pda | `ready` | dicom | 557 / 557 | 1.0000 |  |
+| cptac_ucec | `ready` | dicom | 883 / 883 | 1.0000 |  |
 | dhmc_luad | `excluded_by_protocol` | bigtiff_pyramidal | 143 / 143 | 1.0 | # APPLIES ONLY IF the frozen protocol is amended (task is excluded_by_protocol). Needs a GPU; add a DATASETS entry 'dhmc_luad_v1\|dhmc_luad\… |
 | mut_het_rcc | `ready` | svs |  / 1307 | 1.0 |  |
 | panda | `blocked_data` | tiff |  / 2032 | 0.19121 | python scripts/data/download_panda_resumable.py --role test --execute && python scripts/data/download_panda_resumable.py --role train --exec… |
-| surgen_sr386 | `ready_for_gpu_extraction` | czi | 423 / 427 | 0.98972 | export PYTHONPATH=$PWD && conda activate eaf_env   # EAF_WSI_ROOT must already be set && python -m pip install pylibCZIrw==6.1.0 && mkdir -p… |
+| surgen_sr386 | `ready` | czi | 423 / 427 | 0.98972 |  |
 | ucla_lung | `ready` | ndpi |  / 112 | 1.0 |  |
 | valentino | `ready` | tif |  / 178 | 0.9883 |  |
-| valentino_braf_missoni | `ready_for_gpu_extraction` | czi | 342 / 349 | 0.9923 | conda activate eaf_env && python -m pip install pylibCZIrw==6.1.0 && python scripts/features/wsi_preprocess.py --trident-repo ${TRIDENT_REPO… |
+| valentino_braf_missoni | `ready` | czi | 342 / 349 | 0.9923 |  |
 
 ## Tasks
 
@@ -35,50 +35,50 @@ Final states (no others exist):
 |---|---|---|---|---|---|
 | bracs | slidelevel_coarse | `ready` | 547 / 547 | 1.0 |  |
 | bracs | slidelevel_fine | `ready` | 547 / 547 | 1.0 |  |
-| cptac_ccrcc | BAP1_mutation | `blocked_data` | 103 / 103 | 1.0000 | no DICOM SM decoder in the pipeline (coverage 103/103 = 1.000 >= 0.98 but no adapter reads DICOM series into tiles) |
-| cptac_ccrcc | Immune_class | `blocked_data` | 103 / 103 | 1.0000 | no DICOM SM decoder in the pipeline (coverage 103/103 = 1.000 >= 0.98 but no adapter reads DICOM series into tiles) |
-| cptac_ccrcc | OS | `blocked_data` | 94 / 94 | 1.0000 | no DICOM SM decoder in the pipeline (coverage 94/94 = 1.000 >= 0.98 but no adapter reads DICOM series into tiles) |
-| cptac_ccrcc | PBRM1_mutation | `blocked_data` | 103 / 103 | 1.0000 | no DICOM SM decoder in the pipeline (coverage 103/103 = 1.000 >= 0.98 but no adapter reads DICOM series into tiles) |
-| cptac_ccrcc | VHL_mutation | `blocked_data` | 103 / 103 | 1.0000 | no DICOM SM decoder in the pipeline (coverage 103/103 = 1.000 >= 0.98 but no adapter reads DICOM series into tiles) |
+| cptac_ccrcc | BAP1_mutation | `ready` | 103 / 103 | 1.0000 |  |
+| cptac_ccrcc | Immune_class | `ready` | 103 / 103 | 1.0000 |  |
+| cptac_ccrcc | OS | `ready` | 94 / 94 | 1.0000 |  |
+| cptac_ccrcc | PBRM1_mutation | `ready` | 103 / 103 | 1.0000 |  |
+| cptac_ccrcc | VHL_mutation | `ready` | 103 / 103 | 1.0000 |  |
 | cptac_ccrcc_dhmc | OncoTreeCode | `blocked_data` | 142 / 672 | 0.2423 | only 211/871 split rows (0.242) are mapped pyramidal WSIs with valid MPP (need >= 0.98). DHMC: 467/467 rows mapped but all are flat PNGs without pyram… |
-| cptac_gbm | EGFR_mutation | `blocked_data` | 99 / 99 | 1.0000 | no DICOM SM decoder in the pipeline (coverage 99/99 = 1.000 >= 0.98 but no adapter reads DICOM series into tiles) |
-| cptac_gbm | Immune_class | `blocked_data` | 99 / 99 | 1.0000 | no DICOM SM decoder in the pipeline (coverage 99/99 = 1.000 >= 0.98 but no adapter reads DICOM series into tiles) |
-| cptac_gbm | TP53_mutation | `blocked_data` | 99 / 99 | 1.0000 | no DICOM SM decoder in the pipeline (coverage 99/99 = 1.000 >= 0.98 but no adapter reads DICOM series into tiles) |
-| cptac_hnscc | CASP8_mutation | `blocked_data` | 107 / 107 | 1.0000 | no DICOM SM decoder in the pipeline (coverage 107/107 = 1.000 >= 0.98 but no adapter reads DICOM series into tiles) |
-| cptac_hnscc | Histologic_Grade | `blocked_data` | 107 / 107 | 1.0000 | no DICOM SM decoder in the pipeline (coverage 107/107 = 1.000 >= 0.98 but no adapter reads DICOM series into tiles) |
-| cptac_hnscc | Immune_class | `blocked_data` | 107 / 107 | 1.0000 | no DICOM SM decoder in the pipeline (coverage 107/107 = 1.000 >= 0.98 but no adapter reads DICOM series into tiles) |
-| cptac_hnscc | OS | `blocked_data` | 102 / 102 | 1.0000 | no DICOM SM decoder in the pipeline (coverage 102/102 = 1.000 >= 0.98 but no adapter reads DICOM series into tiles) |
-| cptac_ov | Immune_class | `blocked_data` | 51 / 51 | 1.0000 | no DICOM SM decoder in the pipeline (mapping accepted: patient_id_plus_container_identifier; Check 3 gate revised after first run, see provenance) |
-| cptac_pda | Immune_class | `blocked_data` | 105 / 105 | 1.0000 | no DICOM SM decoder in the pipeline (coverage 105/105 = 1.000 >= 0.98 but no adapter reads DICOM series into tiles) |
-| cptac_pda | OS | `blocked_data` | 97 / 97 | 1.0000 | no DICOM SM decoder in the pipeline (coverage 97/97 = 1.000 >= 0.98 but no adapter reads DICOM series into tiles) |
-| cptac_pda | SMAD4_mutation | `blocked_data` | 105 / 105 | 1.0000 | no DICOM SM decoder in the pipeline (coverage 105/105 = 1.000 >= 0.98 but no adapter reads DICOM series into tiles) |
-| cptac_ucec | CTNNB1_mutation | `blocked_data` | 93 / 93 | 1.0000 | no DICOM SM decoder in the pipeline (coverage 93/93 = 1.000 >= 0.98 but no adapter reads DICOM series into tiles) |
-| cptac_ucec | Immune_class | `blocked_data` | 94 / 94 | 1.0000 | no DICOM SM decoder in the pipeline (coverage 94/94 = 1.000 >= 0.98 but no adapter reads DICOM series into tiles) |
-| cptac_ucec | PTEN_mutation | `blocked_data` | 93 / 93 | 1.0000 | no DICOM SM decoder in the pipeline (coverage 93/93 = 1.000 >= 0.98 but no adapter reads DICOM series into tiles) |
+| cptac_gbm | EGFR_mutation | `ready` | 99 / 99 | 1.0000 |  |
+| cptac_gbm | Immune_class | `ready` | 99 / 99 | 1.0000 |  |
+| cptac_gbm | TP53_mutation | `ready` | 99 / 99 | 1.0000 |  |
+| cptac_hnscc | CASP8_mutation | `ready` | 107 / 107 | 1.0000 |  |
+| cptac_hnscc | Histologic_Grade | `ready` | 107 / 107 | 1.0000 |  |
+| cptac_hnscc | Immune_class | `ready` | 107 / 107 | 1.0000 |  |
+| cptac_hnscc | OS | `ready` | 102 / 102 | 1.0000 |  |
+| cptac_ov | Immune_class | `ready` | 51 / 51 | 1.0000 |  |
+| cptac_pda | Immune_class | `ready` | 105 / 105 | 1.0000 |  |
+| cptac_pda | OS | `ready` | 97 / 97 | 1.0000 |  |
+| cptac_pda | SMAD4_mutation | `ready` | 105 / 105 | 1.0000 |  |
+| cptac_ucec | CTNNB1_mutation | `ready` | 93 / 93 | 1.0000 |  |
+| cptac_ucec | Immune_class | `ready` | 94 / 94 | 1.0000 |  |
+| cptac_ucec | PTEN_mutation | `ready` | 93 / 93 | 1.0000 |  |
 | dhmc_luad | label | `excluded_by_protocol` | 143 / 143 | 1.0 | minority class 5 < 10 unique test cases (frozen rule, unchanged); classes below threshold: Micropapillary=9, Papillary=5 |
 | mut_het_rcc | BAP1_mutation | `ready` | 1291 / 1291 | 1.0 |  |
 | mut_het_rcc | PBRM1_mutation | `ready` | 1291 / 1291 | 1.0 |  |
 | mut_het_rcc | SETD2_mutation | `ready` | 1291 / 1291 | 1.0 |  |
 | panda | isup_grade | `blocked_data` | 1827 / 9555 | 0.19121 | local subset 1827/9555 slides (19.1% of official; test coverage 19.7%; smallest local test class 16 cases; contiguous alphabetical id block) — full of… |
-| surgen_sr386 | OS | `ready_for_gpu_extraction` | 143 / 144 | 0.99306 |  |
-| surgen_sr386 | braf_mutant_binary | `ready_for_gpu_extraction` | 384 / 388 | 0.98969 |  |
-| surgen_sr386 | died_within_5_years | `ready_for_gpu_extraction` | 383 / 387 | 0.98966 |  |
-| surgen_sr386 | mmr_loss_binary | `ready_for_gpu_extraction` | 385 / 389 | 0.98972 |  |
-| surgen_sr386 | ras_mutant_binary | `ready_for_gpu_extraction` | 385 / 389 | 0.98972 |  |
+| surgen_sr386 | OS | `ready` | 143 / 144 | 0.99306 |  |
+| surgen_sr386 | braf_mutant_binary | `ready` | 384 / 388 | 0.98969 |  |
+| surgen_sr386 | died_within_5_years | `ready` | 383 / 387 | 0.98966 |  |
+| surgen_sr386 | mmr_loss_binary | `ready` | 385 / 389 | 0.98972 |  |
+| surgen_sr386 | ras_mutant_binary | `ready` | 385 / 389 | 0.98972 |  |
 | ucla_lung | progression_regression | `ready` | 112 / 112 | 1.0 |  |
 | valentino | OS_VALENTINO | `ready` | 170 / 170 | 0.9882 |  |
 | valentino | PFS_VALENTINO | `ready` | 170 / 170 | 0.9882 |  |
 | valentino | valentino_molecular_subtype | `excluded_by_protocol` | 96 / 96 | 1.0 | minority class 9 < 10 unique test cases (frozen rule, unchanged) |
 | valentino | valentino_msi | `excluded_by_protocol` | 136 / 136 | 0.9853 | minority class 5 < 10 unique test cases (frozen rule, unchanged); additionally 2 slides block the split: 0004-020 1-tile slide: frozen TITAN crashed i… |
-| valentino_braf_missoni | braf_grading | `ready_for_gpu_extraction` | 133 / 134 | 0.9925 |  |
-| valentino_braf_missoni | braf_lymphovas_invasion | `ready_for_gpu_extraction` | 110 / 111 | 0.991 |  |
-| valentino_braf_missoni | braf_mmr | `ready_for_gpu_extraction` | 134 / 135 | 0.9926 |  |
-| valentino_braf_missoni | braf_synapto | `ready_for_gpu_extraction` | 134 / 135 | 0.9926 |  |
-| valentino_braf_missoni | braf_tils | `ready_for_gpu_extraction` | 134 / 135 | 0.9926 |  |
+| valentino_braf_missoni | braf_grading | `ready` | 133 / 134 | 0.9925 |  |
+| valentino_braf_missoni | braf_lymphovas_invasion | `ready` | 110 / 111 | 0.991 |  |
+| valentino_braf_missoni | braf_mmr | `ready` | 134 / 135 | 0.9926 |  |
+| valentino_braf_missoni | braf_synapto | `ready` | 134 / 135 | 0.9926 |  |
+| valentino_braf_missoni | braf_tils | `ready` | 134 / 135 | 0.9926 |  |
 
 ## Counts (tasks)
 
-- `ready`: 8
-- `ready_for_gpu_extraction`: 10
-- `blocked_data`: 21
+- `ready`: 37
+- `ready_for_gpu_extraction`: 0
+- `blocked_data`: 2
 - `excluded_by_protocol`: 3

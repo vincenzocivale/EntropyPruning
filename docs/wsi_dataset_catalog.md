@@ -186,7 +186,7 @@ such and not silently upgraded to "verified" here.
   `src01_keep15` 176 (written 2026-10-02 10:19; the 2026-10-08 re-run of the
   exporter only re-audited pairing, `0004-020` skipped as a degenerate 1-tile
   slide). The earlier statement "no `src01_keep15` embeddings" (2026-09-30) is
-  superseded. The Full cache does not record `patch_size_level0`; 512 is assumed.
+  superseded. Since 2026-10-09 TITAN caches record the per-slide `patch_size_level0` (lattice step) in each slide's metadata.
   Cache build done 2026-09-30 with the frozen exporter (`scripts/features/export_wsi_eaf_embeddings.py --dataset-key <key> --variant eaf_final --cohorts ''`); checkpoints verified by sha256 (tile `f5144983...`, WSI `507d480e...`).
 - **panel decision (FINAL, 2026-09-30, thresholds unchanged)**:
   `valentino_msi` (131 vs 5 cases) and `valentino_molecular_subtype` (87 vs 9)
@@ -215,7 +215,7 @@ such and not silently upgraded to "verified" here.
 ### SURGEN (SR386) -- first-priority extension
 
 <!-- readiness:begin dataset=surgen_sr386 -->
-- **readiness (registry v1, generated)**: `ready_for_gpu_extraction` -- OS=`ready_for_gpu_extraction`, braf_mutant_binary=`ready_for_gpu_extraction`, died_within_5_years=`ready_for_gpu_extraction`, mmr_loss_binary=`ready_for_gpu_extraction`, ras_mutant_binary=`ready_for_gpu_extraction`. Source of truth: `configs/registry/pathobench_readiness_v1.csv`.
+- **readiness (registry v1, generated)**: `ready` -- OS=`ready`, braf_mutant_binary=`ready`, died_within_5_years=`ready`, mmr_loss_binary=`ready`, ras_mutant_binary=`ready`. Source of truth: `configs/registry/pathobench_readiness_v1.csv`.
 <!-- readiness:end -->
 
 - **dataset_id**: `surgen_sr386`
@@ -255,8 +255,8 @@ such and not silently upgraded to "verified" here.
   window is 2048 px at level 0 (read at pyramid level 2, no resize; effective 0.445 um/px, FOV 227.8 um = -11% vs 256 um,
   the same convention as Valentino); the earlier statement "20x needs ~4.497 + resize 1.124" was the nominal calculation,
   not what TRIDENT does. The reference command's `--patch-size-level0 512` is WRONG for SURGEN: TITAN's grid is contiguous
-  only with **2048** (512 would give a 4x sparse grid), so the Full teacher AND the EAF exporter (`--patch-size-level0 2048`)
-  must use 2048. OpenSlide cannot open these CZI (JPEG XR): the tile-cache step has a pylibCZIrw branch (validated).
+  only with **2048** (512 would give a 4x sparse grid), so the Full teacher AND the EAF exporter
+  must use 2048 (since 2026-10-09 both default to the per-slide lattice step, so no flag is needed). OpenSlide cannot open these CZI (JPEG XR): the tile-cache step has a pylibCZIrw branch (validated).
 - **mapping (updated 2026-09-30)**: exact-id 100% for all 5 tasks. 5-fold, each
   case tested once. N: braf 388 cases (0:346, 1:42), mmr 389 (0:359, 1:30), ras
   389 (0:251, 1:138), died_within_5_years 387 (0:242, 1:145), OS 144 (all
@@ -286,14 +286,17 @@ such and not silently upgraded to "verified" here.
   dataset representation once it exists
 - **next action**: run `python scripts/evaluation/smoke_czi_runtime.py`, then the GPU sequence in the registry row
   (`surgen_next_commands.sh` under `results/audits/pathobench_readiness/surgen_v2/`): TRIDENT seg+coords, `eaf.py cache tile` full +
-  pruned (now with the CZI read branch), `cache_wsi_teacher.py ... --patch-size-level0 2048`,
-  `export_wsi_eaf_embeddings.py --dataset-key surgen_v1 ... --patch-size-level0 2048`. Optional data action: re-download the 4
+  pruned (now with the CZI read branch), `cache_wsi_teacher.py ...`,
+  `export_wsi_eaf_embeddings.py --dataset-key surgen_v1 ...` (per-slide step 2048 by default since 2026-10-09). Optional data action: re-download the 4
   truncated files (~21.4 GB, BioStudies S-BIAD1285, resumable) to restore full coverage.
+- **UPDATE 2026-10-10**: extracted (per-slide TITAN `patch_size_lv0`) and evaluated Full vs EAF with the fixed
+  Patho-Bench probe: `pathobench_extension_v1/surgen/20261010T092957Z__full_vs_eaf_keep15`; numbers in
+  `docs/pathobench_panel_v1.md` (Extension: SURGEN).
 
 ### Valentino BRAF subcohort
 
 <!-- readiness:begin dataset=valentino_braf_missoni -->
-- **readiness (registry v1, generated)**: `ready_for_gpu_extraction` -- braf_grading=`ready_for_gpu_extraction`, braf_lymphovas_invasion=`ready_for_gpu_extraction`, braf_mmr=`ready_for_gpu_extraction`, braf_synapto=`ready_for_gpu_extraction`, braf_tils=`ready_for_gpu_extraction`. Source of truth: `configs/registry/pathobench_readiness_v1.csv`.
+- **readiness (registry v1, generated)**: `ready` -- braf_grading=`ready`, braf_lymphovas_invasion=`ready`, braf_mmr=`ready`, braf_synapto=`ready`, braf_tils=`ready`. Source of truth: `configs/registry/pathobench_readiness_v1.csv`.
 <!-- readiness:end -->
 
 - **dataset_id**: `valentino_braf_missoni` (raw_path covers both `BRAF/` and
@@ -308,14 +311,15 @@ such and not silently upgraded to "verified" here.
 - **unusable files**: 7 of the 349 CZI files (BRAF + MISSONI) are unusable: 6
   truncated (`066_BF_PD_P1`, `075_BP_PD_M1`, `130_CM_PD_P1`, `294_MC_OMTO_M1`,
   `652_GM_PD_P1` in BRAF; `106_MM_TO_M2` in MISSONI) and `182_FA_PD_P1` is an HTML
-  page, not a CZI. Only `652_GM_PD_P1` is in a split
-- **MPP**: 0.11 um/px per this catalog (unverified from the files)
-- **readiness state**: `ready_for_gpu_extraction` for all 5 BRAF tasks
-- **preprocessing**: same CZI constraints as SURGEN: `pylibCZIrw` is now installed
-  in `eaf_env` (2026-10-02); the tile-reading CZI path and `patch_size_level0`
-  geometry are being validated for SURGEN and apply identically here -- see the
-  SURGEN section once updated
+  page, not a CZI. Only `652_GM_PD_P1` is in a split. Audit 2026-10-20 (all 234 BRAF CZI): 5 BRAF files fail to open (the 5 truncated ones above) and `041_BPG_PD_P1`, `312_MG_PD_P1` open but their metadata XML is truncated (no MPP); none of these two is in a task manifest. The extraction set is therefore the 136 task slides (union of the 5 task manifests = 137 minus `652_GM_PD_P1`); the other 97 BRAF CZI (M1/M2/M3 metastasis files, extra P1) are in no task and are NOT extracted
+- **MPP (verified 2026-10-20 from the CZI headers)**: 0.1111224 um/px, isotropic, on all 229 of the 234 BRAF CZI that open (range min = max); pixel type Bgr24; 10 pyramid levels at most (stored 2x pyramid). TRIDENT buckets this as 80x, so the 20x/512 px window is 2048 px at level 0 (effective 0.445 um/px; per-slide lattice step 2048, the same convention as SURGEN and Valentino); the earlier "4.5x non-integer downsample" was the nominal calculation. 154/229 files are multi-scene (up to 54 scenes) with a negative global origin; `czi_reader` and TRIDENT `CZIWSI` both translate by the total bounding rectangle (checked pixel-identical on 9 windows of 3 multi-scene slides; TRIDENT coords of all 136 task slides read cleanly, mean black-void fraction of sampled tiles about 1%)
+- **readiness state** (2026-10-22): `ready` for all 5 BRAF tasks (Full + EAF caches complete for 136/136 task slides; was `ready_for_gpu_extraction` until the extraction of 2026-10-20/21)
+- **preprocessing**: same CZI constraints as SURGEN: `pylibCZIrw` is installed
+  in `eaf_env` (2026-10-02); the tile-reading CZI path and the per-slide `patch_size_level0`
+  geometry are the ones validated for SURGEN and apply identically here
 - **blocker** (historical, superseded): "CZI reader (same as SURGEN)"
+- **UPDATE 2026-10-20**: TRIDENT seg (GrandQC, CPU fp32) + coords (20x, 512 px, 0 overlap) done for the 136 task slides (`patch_size_level0` 2048 on all, 182-15581 tiles/slide). The 2026-10-17 GPU chain failed in seconds because `src/wsi_pipeline/preprocess.py` launched TRIDENT with the bare name `python` (base interpreter without openslide under nohup); it now uses `sys.executable`. Full/EAF/EAGLE caches and the evaluation were produced by the unattended chain (`logs/wsi_baselines_v1/vbraf_extract_20261020T100709/`, `FINAL_SUMMARY.md`)
+- **UPDATE 2026-10-21 (extracted and evaluated)**: 12 caches under `caches/{tile_eaf,wsi_eaf}/valentino_braf_v1` with 136/136 slides each (Full CONCH v1.5 + TITAN, Tile-EAF src02_keep15 + WSI-EAF src01_keep15, EAGLE original k25/k100/k400, EAGLE + Virchow2 Tile-EAF k25/k100/k400); the only slide not extracted is the truncated `652_GM_PD_P1` (in all 5 task manifests). No task excluded. Mean primary metric over the 5 tasks (AUROC; macro one-vs-rest for grading): Full 0.717, EAF 0.719, EAGLE original 0.746 / 0.762 / 0.741 (k25 / k100 / k400), EAGLE + V2-EAF 0.742 / 0.754 / 0.734. Only one paired delta vs Full has a 95% CI above zero (TILs, EAGLE original k100, +0.105 [+0.013, +0.192]); 110-134 cases per task. Per-task table and paired deltas: `docs/pathobench_panel_v1.md` (Extension: Valentino-BRAF)
 - **tier**: EXTENDED
 
 ### Valentino MISSONI subcohort
@@ -335,22 +339,22 @@ such and not silently upgraded to "verified" here.
 ### CPTAC extended DICOM cohorts (CPTAC_EXT)
 
 <!-- readiness:begin dataset=cptac_ccrcc -->
-- **readiness (registry v1, generated)**: `blocked_data` -- BAP1_mutation=`blocked_data`, Immune_class=`blocked_data`, OS=`blocked_data`, PBRM1_mutation=`blocked_data`, VHL_mutation=`blocked_data`. Source of truth: `configs/registry/pathobench_readiness_v1.csv`.
+- **readiness (registry v1, generated)**: `ready` -- BAP1_mutation=`ready`, Immune_class=`ready`, OS=`ready`, PBRM1_mutation=`ready`, VHL_mutation=`ready`. Source of truth: `configs/registry/pathobench_readiness_v1.csv`.
 <!-- readiness:end -->
 <!-- readiness:begin dataset=cptac_gbm -->
-- **readiness (registry v1, generated)**: `blocked_data` -- EGFR_mutation=`blocked_data`, Immune_class=`blocked_data`, TP53_mutation=`blocked_data`. Source of truth: `configs/registry/pathobench_readiness_v1.csv`.
+- **readiness (registry v1, generated)**: `ready` -- EGFR_mutation=`ready`, Immune_class=`ready`, TP53_mutation=`ready`. Source of truth: `configs/registry/pathobench_readiness_v1.csv`.
 <!-- readiness:end -->
 <!-- readiness:begin dataset=cptac_hnscc -->
-- **readiness (registry v1, generated)**: `blocked_data` -- CASP8_mutation=`blocked_data`, Histologic_Grade=`blocked_data`, Immune_class=`blocked_data`, OS=`blocked_data`. Source of truth: `configs/registry/pathobench_readiness_v1.csv`.
+- **readiness (registry v1, generated)**: `ready` -- CASP8_mutation=`ready`, Histologic_Grade=`ready`, Immune_class=`ready`, OS=`ready`. Source of truth: `configs/registry/pathobench_readiness_v1.csv`.
 <!-- readiness:end -->
 <!-- readiness:begin dataset=cptac_ov -->
-- **readiness (registry v1, generated)**: `blocked_data` -- Immune_class=`blocked_data`. Source of truth: `configs/registry/pathobench_readiness_v1.csv`.
+- **readiness (registry v1, generated)**: `ready` -- Immune_class=`ready`. Source of truth: `configs/registry/pathobench_readiness_v1.csv`.
 <!-- readiness:end -->
 <!-- readiness:begin dataset=cptac_pda -->
-- **readiness (registry v1, generated)**: `blocked_data` -- Immune_class=`blocked_data`, OS=`blocked_data`, SMAD4_mutation=`blocked_data`. Source of truth: `configs/registry/pathobench_readiness_v1.csv`.
+- **readiness (registry v1, generated)**: `ready` -- Immune_class=`ready`, OS=`ready`, SMAD4_mutation=`ready`. Source of truth: `configs/registry/pathobench_readiness_v1.csv`.
 <!-- readiness:end -->
 <!-- readiness:begin dataset=cptac_ucec -->
-- **readiness (registry v1, generated)**: `blocked_data` -- CTNNB1_mutation=`blocked_data`, Immune_class=`blocked_data`, PTEN_mutation=`blocked_data`. Source of truth: `configs/registry/pathobench_readiness_v1.csv`.
+- **readiness (registry v1, generated)**: `ready` -- CTNNB1_mutation=`ready`, Immune_class=`ready`, PTEN_mutation=`ready`. Source of truth: `configs/registry/pathobench_readiness_v1.csv`.
 <!-- readiness:end -->
 
 - **dataset_ids**: `cptac_ccrcc`, `cptac_gbm`, `cptac_hnsc`, `cptac_ov`,
@@ -374,24 +378,65 @@ such and not silently upgraded to "verified" here.
   after seeing the data and is recorded in the `cptac_ov_mapping_v2` provenance; the
   rejected run is preserved. Result: 160/160 slides and 51/51 cases mapped; manifest
   v2 carries `mapping_rule` on every row
-- **blocker (all 19 task rows, `blocked_data`)**: no DICOM SM decoder in the
-  pipeline. OpenSlide 4.0.1 opens one DICOM series, but `wsidicom` and JPEG2000
-  codecs are missing (114 jpeg2000 + 46 jpeg series among the 160 OV slides)
+- **former blocker (2026-10-02, RESOLVED 2026-10-20)**: "no DICOM SM decoder in the pipeline". OpenSlide 4.0.1 (the
+  eaf_env library) reads DICOM SM natively -- JPEG baseline, JPEG 2000 and uncompressed frames -- from ANY instance of a
+  series directory; no `wsidicom`/`pylibjpeg` is needed. The `decoder_ok=False` of the readiness audit only reflected
+  the missing Python codecs, not OpenSlide. Three real problems were found and fixed by the adapter
+  `src/wsi_pipeline/dicom_sm.py` (CPU, tested in `tests/wsi_pipeline/test_dicom_sm.py` on 1 JPEG and 1 JPEG 2000 slide):
+  1. **slide id vs file stem**: the IDC files are named by a random uuid, the splits and caches by slide id. Each slide is
+     staged as `datasets/downstream/wsi_level/cptac_v1_ext/wsi_stage/<slide_id>/<slide_id>.dcm` (symlink to the level-0
+     VOLUME instance) next to symlinks to the other instances of its series (OpenSlide's directory scan needs them).
+     Only VOLUME instances form the pyramid; THUMBNAIL / LABEL / OVERVIEW are associated images and never tiled
+     (every series: 2-4 VOLUME levels + THUMBNAIL (+ LABEL, OVERVIEW); verified level-0 size, number of levels, MPP =
+     PixelSpacing and agreement of the coarsest level with the DICOM thumbnail for every slide);
+  2. **JPEG 2000 colour space (OV, 112/160 slides + 1 UCEC)**: Aperio "J2K/YUV16" frames carry PhotometricInterpretation
+     `YBR_ICT` without MCT in the codestream; OpenSlide returns the raw YCbCr as RGB (background salmon (242,127,126),
+     tissue cyan; MAD to the DICOM thumbnail 67). `install_openslide_ybr_fix()` wraps `OpenSlide.read_region` with the
+     JFIF/BT.601 full-range transform for exactly those slides (MAD 2.7, corr 0.99). It is installed by `patch_dataset` /
+     `baseline_encoders` and, for TRIDENT subprocesses, by `scripts/ops/openslide_dicom_fix/sitecustomize.py` (added to
+     `PYTHONPATH` by `preprocess.run_trident_preprocessing`). JPEG baseline slides are bit-identical to an independent PIL
+     decode of the same frame. A J2K slide with `RGB` photometric (UCEC C3L-01925-27) needs no fix;
+  3. **damaged coarse levels (3 slides)**: OV `04OV023-...`, `04OV024-...` (undecodable last tile row of the two coarsest
+     RESAMPLED levels, "OpenJPEG error: Expected a SOC marker") and PDA `C3N-00198-21` (teal fill in the coarsest level,
+     thumbnail MAD 13.6). OpenSlide errors are sticky, so the damaged level instances are left out of the staged
+     directory (levels 0-2 / 0-1 intact; level 0 is never dropped). Listed in `manifests/cptac_v1_ext/slides_report.csv`
+     (`dropped_levels`) and `stage_provenance.json`.
+- **staging / tiling (2026-10-20, CPU)**: `scripts/features/stage_cptac_ext_dicom.py` stages the union of the official
+  split slides of the 6 cohorts: **1243 slides** (ccRCC 245, GBM 243, HNSC 259, OV 160, PDA 242, UCEC 94) -> 1243 verified,
+  0 skipped (`manifests/cptac_v1_ext/`). TRIDENT segmentation: GrandQC on CPU in fp32
+  (`scripts/features/trident_seg_cpu_fp32.py`; TRIDENT's hard-coded fp16 is pathologically slow on CPU), 3 shards,
+  ~3.7 h; no empty tissue mask, so no HEST fallback. Coordinates: 20x / 512 px / no overlap
+  (`datasets/.../cptac_v1_ext/artifacts/trident/20x_512px_0px_overlap/patches`), **1,499,970 tiles**
+  (`scripts/evaluation/audit_cptac_ext_geometry.py`: 1243/1243 with coords, attribute `patch_size_level0` == predicted ==
+  empirical lattice step, all on the lattice and inside the slide). Per-slide geometry: ccRCC/GBM/HNSC/PDA/UCEC at
+  MPP 0.4942-0.5031 -> 20x bucket, `patch_size_level0` = TITAN `patch_size_lv0` = 512 (window 253-258 um instead of
+  256 um, -1.2% .. +0.6%); OV at MPP 0.2501 -> 40x bucket, 1024 (read at level 0 and resized x0.5, exact 0.5 um/px)
+  -- 1083 slides use 512 and 160 use 1024, so the hard-coded 512 would have been wrong for OV. One slide is outside the
+  nominal-magnification arithmetic of TRIDENT: UCEC `C3L-01925-27` has MPP 0.3225 (a 31x scan) but TRIDENT buckets it to
+  20x, so its 512 px window is 165 um (-35.5% field of view); kept (1 of 1243 slides, listed in `geometry_check.csv`)
 - **frozen eligibility previews**: 10 tasks are secondary_low_power-class minority
   (e.g. HNSCC CASP8, 11 cases); none excluded
 - **audit/manifests**: `results/audits/pathobench_readiness/{cptac_ext,cptac_ov_mapping,cptac_ov_mapping_v2}/`;
   `$EAF_WSI_ROOT/manifests/pathobench_readiness_v1/cptac_ext/` and `.../v2/cptac_ov/`
-- **potential families/tasks**: `cptac_ccrcc_dhmc`/`OncoTreeCode`,
-  `cptac_hnsc`, `cptac_pda`, `cptac_gbm`, `cptac_ov`, `cptac_ucec`, plus
-  whatever OS/mutation/grade/immune endpoints exist in local PathoBench
-  splits for these families -- **not enumerated exhaustively here** and
-  **not registered as tasks** (see "Registration policy" below)
+- **registered tasks (2026-10-20)**: the 19 rows of the six cohorts above (`cptac_ccrcc`, `cptac_gbm`, `cptac_hnsc`, `cptac_ov`,
+  `cptac_pda`, `cptac_ucec`; Immune_class, mutations, OS, Histologic_Grade). `cptac_ccrcc_dhmc`/`OncoTreeCode` stays unregistered
+  and `blocked_data` (DHMC flat PNGs without pyramid/MPP, cohort-confounded); other endpoints of these families in the local
+  PathoBench splits are not enumerated here
 - **mapping** (historical vocabulary): `PARTIAL`/`UNVERIFIED_SLIDE_ID` and
   `NEEDS_DICOM_MAPPING` are superseded by the audit above; the header/manifest
   reconciliation blocker is resolved
+- **extraction and evaluation (2026-10-20/22)**: group `cptac_ext` of `configs/registry/pathobench_extension.toml` (cache key
+  `cptac_v1_ext`, 19 tasks registered in `tasks.toml`). Ten caches with 1243/1243 slides each (Full CONCH v1.5 + TITAN,
+  Tile-EAF src02_keep15 + WSI-EAF src01_keep15, EAGLE original k25/k100/k400, EAGLE + Virchow2 Tile-EAF k25/k100/k400), 0 slides
+  skipped, no task excluded (12 primary, 7 `secondary_low_power`). GPU time (one lock, sequential): CONCH ~5 h, Tile-EAF ~16 h
+  (JPEG 2000 reads of the OV slides dominate), TITAN 15 min, WSI-EAF 11 min, EAGLE pre-pass 45 min, EAGLE original 66 min,
+  EAGLE + V2-EAF 48 min. Mean primary metric over the 19 tasks (AUROC / macro one-vs-rest AUROC / Uno C): Full 0.633, EAF 0.626,
+  EAGLE original 0.633 / 0.634 / 0.626 (k25 / k100 / k400), EAGLE + V2-EAF 0.625 / 0.625 / 0.616. The paired deltas vs Full have
+  wide CIs (93-107 cases per cohort, 51 for OV); 1 task has a CI above zero and 2 below for EAF, 1 and 2 for EAGLE + V2-EAF k400,
+  none for EAGLE + V2-EAF k25/k100. Per-task table: `docs/pathobench_panel_v1.md` (Extension: CPTAC extended); raw summary
+  `logs/wsi_baselines_v1/cptac_ext_20261020T094939/FINAL_SUMMARY.md`
 - **tier**: EXTENDED
-- **next action**: add a DICOM SM decoder (with JPEG2000 support) to the pipeline;
-  until then all 19 rows stay `blocked_data`
+- **state**: all 19 rows `ready` (2026-10-22, `cptac_ext_ready_v2`)
 
 ### DHMC LUAD
 
@@ -521,7 +566,7 @@ such and not silently upgraded to "verified" here.
 | SURGEN (SR386) | EXTENDED_HIGH_PRIORITY | CZI | exact-id 100% for all 5 tasks (2026-09-30 audit) | OS, died_within_5_years, braf/mmr/ras mutant | CZI reader not installed in runtime env; 4 truncated files; no cache |
 | Valentino BRAF | EXTENDED | CZI | VERIFIED exact slide id (234 BRAF CZI; audit 2026-10-02) | grading, mmr, tils, synapto, lymphovas_invasion | state `ready_for_gpu_extraction` (5/5 tasks); CZI tile-reading path pending (see SURGEN) |
 | Valentino MISSONI | AUXILIARY | CZI | NON_PATHOBENCH (no split maps to the 115 files) | none | not used by any task; not a readiness target |
-| CPTAC_EXT (6 cohorts) | EXTENDED | DICOM | VERIFIED exact id (ccRCC/GBM/HNSCC/PDA/UCEC 100%); OV composite rule accepted 2026-10-02 (160/160) | 19 task rows (ccrcc, gbm, hnscc, ov, pda, ucec) | state `blocked_data` (19/19): no DICOM SM decoder in the pipeline |
+| CPTAC_EXT (6 cohorts) | EXTENDED | DICOM | VERIFIED exact id (ccRCC/GBM/HNSCC/PDA/UCEC 100%); OV composite rule accepted 2026-10-02 (160/160) | 19 task rows (ccrcc, gbm, hnscc, ov, pda, ucec) | state `ready_for_gpu_extraction` (19/19, since 2026-10-20): DICOM adapter `src/wsi_pipeline/dicom_sm.py`, 1243 slides staged + tiled on CPU; extraction + evaluation (`pathobench_extension` group `cptac_ext`) queued (see the CPTAC_EXT section) |
 | DHMC LUAD | EXTENDED | pyramidal BigTIFF (extracted) | VERIFIED exact id 143/143 | growth-pattern subtype (5-class) | state `excluded_by_protocol`: frozen minority<10 rule (Papillary 5, Micropapillary 9); a PROTOCOL fact, not an infrastructure gap |
 | DHMC CCRCC | EXTENDED | PNG in zips (not extracted) | 467/467 DHMC rows mapped but 0 usable; usable coverage 211/871 = 0.242 | cptac_ccrcc_dhmc/OncoTreeCode | state `blocked_data`: needs original pyramidal WSIs with MPP |
 | PANDA | EXTENDED_PENDING_DATA | TIFF | PARTIAL (1827/9555 official, 19.1%; audited 2026-09-30, not eligible) | isup_grade (6-class) | state `blocked_data`: download of 7728 official slides (~268 GB) not executed |
@@ -533,7 +578,7 @@ Other extension candidates (registry states as of 2026-10-02, source of truth
 DHMC LUAD (`excluded_by_protocol`; extracted and mapped 143/143, but the frozen
 minority<10 rule excludes it -- a protocol fact, not an infrastructure gap), DHMC
 ccRCC (`blocked_data`; flat PNG without pyramid/MPP, cohort-confounded), CPTAC
-extended DICOM (`blocked_data`; mapping resolved, no DICOM SM decoder). The earlier
+extended DICOM (`ready_for_gpu_extraction`; mapping resolved, DICOM SM adapter added 2026-10-20). The earlier
 2026-09-30 figures "ccRCC 122/245, GBM 119/243, HNSCC 142/256, OV 0/160, PDA 134/242,
 UCEC 52/93" are SUPERSEDED (they came from probing only the first file of each
 series); see the CPTAC_EXT section.

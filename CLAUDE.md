@@ -8,3 +8,5 @@ cohorts are downstream evaluation only. The final WSI experiment must keep the p
 student source cache separate from the full teacher cache.
 
 Supported workflow: `README.md` and `docs/pipeline.md`.
+
+Paper claims, required experiments and prioritised gaps: `docs/paper_plan.md`.

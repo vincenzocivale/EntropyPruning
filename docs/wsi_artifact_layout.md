@@ -99,9 +99,14 @@ representation id (e.g. `eaf_final` or `full_tile__full_wsi`), not an
 internally-resolved concrete checkpoint variant. This representation-level
 segment was added to fix a namespace collision where dispatching a second
 representation for the same evaluator/benchmark/task silently overwrote the
-first representation's `result.json`/`run_provenance.json`. Historical
-directories from before this fix (missing the representation segment) are
-left in place as-is; new runs always land in the new, namespaced layout.
+first representation's `result.json`/`run_provenance.json`. New runs always
+land in the namespaced layout. UPDATE 2026-10-10: the existing
+`strict_linear_probe/`, `eagle_fig2_mlp/` and `releases/external_v1_eaf_final_v1`
+trees (C=1 + scaler probe, legacy 512 geometry) were deleted and superseded by
+`tcga_cptac_external/external_v1_paper/20261010T092920Z__full_vs_eaf_keep15`
+(fixed Patho-Bench probe; geometry=mixed); their key numbers are archived in
+`results/wsi_evaluation/_superseded_key_numbers/`. The current Full-vs-EAF
+benchmark runs live under `results/wsi_evaluation/{pathobench_panel,pathobench_extension,tcga_classification,tcga_survival,tcga_cptac_external,hest_spatial}/`.
 
 ## Notes
 - Legacy caches (TCGA/CPTAC) are resolved through the registry's existing
