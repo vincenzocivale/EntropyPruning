@@ -1,0 +1,8 @@
+moe_compressor.py, wsi_classifier.py: verbatim copies of
+  https://github.com/OzzyChen97/TC-SSA @ fbadc985b6c91449e4e401f2f16e437367b4f76c (2026-06-29),
+  paths src/models/moe_compressor.py and src/models/wsi_classifier.py (MIT, LICENSE).
+sha256 moe_compressor.py 5eaf92f59e9f6b22be9ae0b4164fa736fdd14d8a2e7f73371348cc8049586357
+sha256 wsi_classifier.py f24b367b774b250754fdfa1f9d9f54e43380fced71e899115a02a5a7303428a1
+Paper: Chen, Yang (Shawn Young), Xu. TC-SSA: Token Compression via Semantic Slot Aggregation for Gigapixel
+Pathology Reasoning. arXiv:2603.01143 (2026). No weights are released or used: TC-SSA is trained per task
+(src/wsi_pipeline/tc_ssa.py, the MIL recipe of tools/train.py at the same commit).

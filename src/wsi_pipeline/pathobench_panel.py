@@ -665,7 +665,8 @@ def run_representation(tbl: SampleTable, X: np.ndarray, classes: list[str], *, s
             per_fold.append({})
             scaler_ok.append(True)
             continue
-        P, ok = fit_predict_fold(X[tr], y[tr], X[te], K, seed)
+        fit = REP_FITTERS.get(rep)
+        P, ok = fit(dataset, tbl, tr, te, y[tr], K, seed) if fit else fit_predict_fold(X[tr], y[tr], X[te], K, seed)
         scaler_ok.append(ok)
         fold_proba[fi] = (te, P)
         acc[te] += P
