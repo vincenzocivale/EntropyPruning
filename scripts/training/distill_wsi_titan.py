@@ -183,6 +183,11 @@ def main() -> int:
     parser.add_argument("--prune-layer", type=int, default=None, help="defaults to the forecaster's own trained source layer")
     parser.add_argument("--keep-ratio", type=float, required=True)
     parser.add_argument(
+        "--selector", choices=("forecaster", "cls_topk"), default="forecaster",
+        help="cls_topk = WSI-EAF factorial arm D: block-<prune-layer> CLS attention of the LoRA TITAN replaces the "
+        "forecaster scores (the forecaster checkpoint still fixes the prune layer and is otherwise unused)",
+    )
+    parser.add_argument(
         "--tile-encoder", default="conch_v15",
         help="Tile encoder whose embeddings feed TITAN here (naming only; the 768-d embed_dim "
         "TITAN itself requires is fixed regardless of this value -- see _load_forecaster).",
@@ -346,6 +351,7 @@ def main() -> int:
         lora_r=args.lora_r,
         lora_alpha=args.lora_alpha,
         lora_dropout=args.lora_dropout,
+        selector=args.selector,
     ).to(device)
 
     trainable = [p for p in student.parameters() if p.requires_grad]

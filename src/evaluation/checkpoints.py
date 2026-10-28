@@ -96,6 +96,7 @@ def _load_pruned_titan(
         lora_r=int(config.get("lora_r", 8)),
         lora_alpha=int(config.get("lora_alpha", 32)),
         lora_dropout=float(config.get("lora_dropout", 0.05)),
+        selector=str(config.get("selector", "forecaster")),
     ).to(device)
     student.load_trainable_state_dict(payload["model"])
     student.eval()

@@ -161,6 +161,23 @@ keep_ratio = 0.10
 [experiments.wsi_keep_ablation_conch15_titan.variants.keep20]
 keep_ratio = 0.20
 
+# A3 factorial arm D (2026-10-27; host = hal): same recipe as wsi_joint_source_keep_conch15_titan/src01_keep15
+# (C = eaf_final) but the tile selector is the block-1 CLS attention of the LoRA TITAN (--selector cls_topk),
+# not the WSI-EAF forecaster. Isolates the value of the learned selector at equal adaptation.
+[experiments.wsi_factorial_armD_conch15_titan]
+family = "wsi_eaf"
+stage = "distillation"
+status = "ready"
+dataset_id = "histai_core_v1"
+tile_encoder = "conch_v15"
+wsi_encoder = "titan"
+description = "WSI-EAF factorial arm D: TITAN + LoRA with cls_topk (block-1 CLS attention) selection at keep 0.15, distilled like eaf_final."
+blockers = []
+
+[experiments.wsi_factorial_armD_conch15_titan.variants.clstopk_src01_keep15]
+titan_hidden_layer = 1
+keep_ratio = 0.15
+
 [experiments.wsi_joint_source_keep_conch15_titan]
 family = "wsi_eaf"
 stage = "distillation"
@@ -685,6 +702,40 @@ description = "Full Prov-GigaPath tile encoder (2x2 256 px @ 20x) + full GigaPat
 
 [experiments.wsi_eval_downstream_gigapath.variants.eaf_final]
 description = "Tile-EAF src02_keep15 + WSI-EAF src01_keep15 on Prov-GigaPath."
+
+# dune runner, phase D2 (2026-10-20; host = dune). Tile-level attention predictability on the frozen HISTAI
+# validation tiles (case-grouped split, val_fraction 0.10, split_seed 42; 128 WSIs x 16 tiles, as in the forecaster
+# validation). Analysis only: no training. scripts/analysis/tile_attention_predictability.py.
+[experiments.tile_attention_predictability_v1]
+family = "tile_eaf"
+stage = "analysis"
+status = "ready"
+dataset_id = "histai_core_v1"
+description = "Spearman rho / top-10% recall / KL of (a) the Tile-EAF forecaster and (b) the raw source-block CLS attention against the final-layer CLS-attention target, source layers 0-3, per tile FM; UNI2-h/Virchow2 register-token diagnostics."
+notes = "host = dune; dune_runner phase D2. Forecasters: CONCH src00/src02 legacy checkpoints/tile_eaf/conch_v15/conch_v15_src0{0,2}/, src01/src03 tile_source_ablation_conch15; Virchow2 tile_forecaster_virchow2/src02; UNI2-h tile_forecaster_uni2h/src02."
+
+[experiments.tile_attention_predictability_v1.variants.conch15]
+model_name = "titan"
+
+[experiments.tile_attention_predictability_v1.variants.virchow2]
+model_name = "virchow2"
+
+[experiments.tile_attention_predictability_v1.variants.uni2h]
+model_name = "uni2h"
+
+# A4 WSI part (2026-10-26; host = hal). Analysis only, no training: scripts/analysis/wsi_attention_predictability.py on
+# the WSI-EAF forecaster validation split (split_seed 17, 0.70/0.15). Target = Full TITAN final-block attention.
+[experiments.wsi_attention_predictability_v1]
+family = "wsi_eaf"
+stage = "analysis"
+status = "ready"
+dataset_id = "histai_core_v1"
+tile_encoder = "conch_v15"
+wsi_encoder = "titan"
+description = "Spearman rho / top-k recall / KL of the WSI-EAF forecaster (src00, src01) vs the raw block-l TITAN attention (pruned input and Full) against the Full TITAN final-block global->tiles attention."
+
+[experiments.wsi_attention_predictability_v1.variants.conch15_titan]
+model_name = "titan"
 
 # dune runner, phase D2 (2026-10-20; host = dune): UNI2-h Tile-EAF diagnosis + fix (user-approved exception to
 # "other FMs inherit the frozen recipe"). The old run reached rho 0.534 (CONCH ~0.8) and its distillation stopped at

@@ -111,3 +111,28 @@ competing_candidates = ["src00_keep15 (val_loss=0.027055095534382404)", "src01_k
 selection_provenance = "results/wsi_eaf/distillation/wsi_joint_source_keep_conch15_titan/src00_keep15/seed_42/summary.json; results/wsi_eaf/distillation/wsi_joint_source_keep_conch15_titan/src01_keep15/seed_42/summary.json"
 downstream_results_used = false
 notes = "Selection uses ONLY HISTAI validation-split distillation loss recorded at training time. external_v1/pathobench_core_v1 results (if any exist on disk) were not read for this decision."
+
+# A3 factorial arm D (2026-10-27): eaf_final recipe with the forecaster replaced by the block-1 CLS attention of the
+# LoRA TITAN itself (selector=cls_topk). Ablation only, never a selection candidate.
+[representations.a3_armD_clstopk_src01_keep15]
+condition = "EE"
+tile_backbone = "conch_v15"
+tile_source_layer = 2
+tile_keep_ratio = 0.15
+tile_eaf_experiment_id = "tile_joint_source_keep_conch15"
+tile_eaf_variant_id = "src02_keep15"
+tile_eaf_checkpoint = "checkpoints/frozen/conch15_titan/tile_eaf/src02_keep15/best.pt"
+tile_eaf_checkpoint_sha256 = "f5144983030a28a94dc3638ad3d6096c3a97a80a7c24eaf7a2504c534065b13b"
+wsi_backbone = "titan"
+wsi_source_layer = 1
+wsi_keep_ratio = 0.15
+wsi_selector = "cls_topk"
+wsi_eaf_experiment_id = "wsi_factorial_armD_conch15_titan"
+wsi_eaf_variant_id = "clstopk_src01_keep15"
+wsi_eaf_checkpoint = "checkpoints/wsi_eaf/distillation/wsi_factorial_armD_conch15_titan/clstopk_src01_keep15/seed_42/best.pt"
+wsi_eaf_checkpoint_sha256 = "c9ba3fc358b9e05ca907abd8810593f9026ff1c2f7d084cc6479b8736b043306"
+training_dataset = "histai_core_v1"
+seed = 42
+wsi_trained_with_tile_variant_id = "src02_keep15"
+eval_run_provenance = []
+notes = "A3 arm D ablation. HISTAI val summary: {'best_epoch': null, 'best_val_loss': null}"

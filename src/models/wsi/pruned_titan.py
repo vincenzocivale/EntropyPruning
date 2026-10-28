@@ -156,6 +156,28 @@ def _make_pruned_blocks_forward(
     return pruned_forward
 
 
+class _BlockClsScorer(nn.Module):
+    """Selector for the WSI-EAF factorial arm D: block-``prune_layer`` CLS-row attention of the (LoRA-adapted)
+    TITAN itself, head-averaged (same score as the ``cls_topk`` ablation in ``token_baselines.py``). Captures the
+    block's qkv output and ALiBi bias with forward hooks; holds no parameters and does not register the block as a
+    submodule (so freezing the "forecaster" never touches the block's LoRA weights)."""
+
+    def __init__(self, block: nn.Module) -> None:
+        super().__init__()
+        self._cap: dict = {}
+        self._attn = (block.attn,)  # tuple: not a registered submodule
+        block.attn.qkv.register_forward_hook(lambda m, i, o: self._cap.update(qkv=o))
+        block.register_forward_hook(lambda m, i, o: self._cap.update(bias=i[1]))
+
+    def forward(self, patches: torch.Tensor) -> torch.Tensor:
+        from src.models.wsi.token_baselines import cls_attention
+
+        return cls_attention(self._cap["qkv"], self._attn[0], self._cap["bias"])
+
+
+SELECTORS = ("forecaster", "cls_topk")
+
+
 class PrunedLoRATitanEncoder(nn.Module):
     """LoRA-adapted TITAN vision encoder with forecaster-guided tile pruning.
 
@@ -178,8 +200,11 @@ class PrunedLoRATitanEncoder(nn.Module):
         lora_r: int = 8,
         lora_alpha: int = 32,
         lora_dropout: float = 0.05,
+        selector: str = "forecaster",
     ) -> None:
         super().__init__()
+        if selector not in SELECTORS:
+            raise ValueError(f"unknown selector {selector!r}; allowed {SELECTORS}")
         if not 0.0 < keep_ratio <= 1.0:
             raise ValueError("keep_ratio must be in (0, 1]")
         block_list = _find_block_list(titan_model.vision_encoder)
@@ -205,6 +230,9 @@ class PrunedLoRATitanEncoder(nn.Module):
         )
         self.titan = LoraModel(titan_model, config, adapter_name="default")
 
+        self.selector = selector
+        if selector == "cls_topk":  # factorial arm D: LoRA + raw-attention selector instead of the forecaster
+            forecaster = _BlockClsScorer(_find_block_list(self.raw_titan.vision_encoder)[prune_layer])
         self.forecaster = forecaster
         self.forecaster.eval()
         for parameter in self.forecaster.parameters():
