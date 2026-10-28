@@ -13,6 +13,24 @@ from PIL import Image
 from torch.utils.data import Dataset, Sampler
 
 
+def read_openslide_tile(slide, x: int, y: int, size_level0: int, output_size: int, *, pyramid: bool = False) -> Image.Image:
+    """Read one square level-0 window and resize it to ``output_size`` (bicubic).
+
+    ``pyramid=False`` (default, every existing 20x cache) always reads level 0. ``pyramid=True`` reads the
+    coarsest pyramid level whose downsample does not exceed ``size_level0 / output_size``; used for
+    low-magnification tiles (1/2 MPP baselines) whose level-0 footprint would otherwise be 4-16x oversampled.
+    """
+    level, size = 0, int(size_level0)
+    if pyramid:
+        target = size_level0 / output_size
+        level = max(i for i, d in enumerate(slide.level_downsamples) if d <= target + 1e-6)
+        size = int(round(size_level0 / slide.level_downsamples[level]))
+    image = slide.read_region((x, y), level, (size, size)).convert("RGB")
+    if image.size != (output_size, output_size):
+        image = image.resize((output_size, output_size), Image.Resampling.BICUBIC)
+    return image
+
+
 class OpenSlideCoordinateDataset(Dataset):
     """Read level-0 patches lazily from an OpenSlide-compatible WSI."""
 
@@ -39,7 +57,10 @@ class OpenSlideCoordinateDataset(Dataset):
             attr_value = attrs.get("_hdf5_object_attrs", {}).get("coords", {}).get("patch_size_level0")
             if attr_value is None:
                 attr_value = attrs.get("patch_size_level0")
+            # Opt-in, written only by scripts/features/cache_lowres_tiles.py coords files.
+            self.read_from_pyramid = bool(attrs.get("read_from_pyramid", False))
         else:
+            self.read_from_pyramid = False
             with h5py.File(resolved_coords, "r") as handle:
                 self.coords = np.asarray(handle["coords"][:], dtype=np.int64)
                 attr_value = handle["coords"].attrs.get("patch_size_level0")
@@ -80,9 +101,8 @@ class OpenSlideCoordinateDataset(Dataset):
 
             arr = czi_reader.read_window(slide, (x, y), self.patch_size_level0, self.output_size)
             return self.transform(Image.fromarray(arr)), torch.tensor([x, y], dtype=torch.int64)
-        image = slide.read_region((x, y), 0, (self.patch_size_level0, self.patch_size_level0)).convert("RGB")
-        if image.size != (self.output_size, self.output_size):
-            image = image.resize((self.output_size, self.output_size), Image.Resampling.BICUBIC)
+        image = read_openslide_tile(slide, x, y, self.patch_size_level0, self.output_size,
+                                    pyramid=self.read_from_pyramid)
         return self.transform(image), torch.tensor([x, y], dtype=torch.int64)
 
     def __del__(self) -> None:
