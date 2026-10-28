@@ -689,13 +689,14 @@ def build_braf(root: Path, frozen_utc: str, out_manifest: Path, index_rows: list
         notes = (f"exact slide-id mapping to raw BRAF/*.czi: {len(sl) - len(missing_raw)}/{len(sl)} split slides, "
                  f"{len(mapped_cases)}/{len(cases)} cases with a header-valid CZI; classes {info['class_cases']}; "
                  f"unreadable/truncated in this split: {unreadable or 'none'}; NOT in the frozen panel (pathobench_panel_v1 closed); "
-                 "no caches exist; CZI needs the same pylibCZIrw path as SURGEN (not installed in eaf_env; not installed here); "
-                 f"mpp catalog 0.11 um/px, 0.5/0.11 = 4.5x non-integer downsample (unverified from file); "
+                 "no caches in the repo snapshot (TRIDENT seg+coords done 2026-10-20 for 136 slides, tile/slide caches in progress); pylibCZIrw 6.1.0 is installed in eaf_env; "
+                 f"mpp 0.1111 um/px read from the CZI header (verified 2026-10-20); "
                  f"disk estimate is a rough extrapolation (Valentino mean {avg_tiles:.0f} tiles/slide x BRACS bytes/tile)")
         trows.append({
             "dataset": BRAF_DATASET, "task": t, "raw_available": "yes", "raw_format": "czi", "mapped_cases": len(mapped_cases),
             "split_cases": len(cases), "coverage": round(cov, 4),
-            "mpp_status": "catalog 0.11 um/px (CZI header not opened: pylibCZIrw unavailable); 4.5x non-integer downsample to 0.5",
+            "mpp_status": "0.1111 um/px read from the CZI header of all 229 openable BRAF CZI (isotropic, Bgr24; audit 2026-10-20); TRIDENT buckets 80x, "
+                          "so the 20x/512 px window is 2048 px at level 0 (effective 0.445 um/px, same convention as SURGEN/Valentino)",
             "manifest_path": t_rel, "cache_full_status": "absent", "cache_eaf_status": "absent", "blocker": blocker, "readiness": state,
             "next_command": BRAF_NEXT_COMMAND if state == "ready_for_gpu_extraction" else "", "disk_estimate_gb": round(est, 1), "notes": notes})
     return {"tasks": trows, "missing": missing, "manifest_rel": man_rel, "manifest_sha256": man_sha, "split_sha": split_sha,

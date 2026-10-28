@@ -10,7 +10,7 @@ version = 1
 # thresholds, survival through pathobench_survival.run_survival_task (seeds 42 43 44). Only the TASKS differ.
 #
 # Membership and thresholds are fixed BEFORE any downstream performance exists; changing them -> pathobench_extension_v2.
-# Each experiment runs ONE group (`--group`): valentino_surv | surgen | valentino_braf.
+# Each experiment runs ONE group (`--group`): valentino_surv | surgen | valentino_braf | cptac_ext.
 #
 # Survival targets are the (event, days) columns of the split file (`OS_VALENTINO_event` / `OS_VALENTINO_days`,
 # analogously PFS). The integer `OS_VALENTINO` / `PFS_VALENTINO` column is a display bucket and is NEVER a target.
@@ -84,6 +84,40 @@ manifest_pattern = "surgen_{task}_manifest.csv"
 excluded_slides_file = "surgen_excluded_slides.csv"
 case_id_from_manifest = true
 
+# CPTAC extended DICOM cohorts (group cptac_ext; added 2026-10-20). One shared flat cache key `cptac_v1_ext` for the six cohorts
+# (slide ids are unique across them). Readiness manifests list EVERY tissue series of the cohort; only the split slides are joined.
+# Split case_id == PatientID exactly, so no case_id_from_manifest. OV: manifest v2 (composite id PatientID-ContainerIdentifier).
+[datasets.cptac_ccrcc]
+cache_key = "cptac_v1_ext"
+split_dataset = "cptac_ccrcc"
+manifest_dir = "manifests/pathobench_readiness_v1/cptac_ext"
+manifest_pattern = "cptac_ext_ccrcc_manifest.csv"
+[datasets.cptac_gbm]
+cache_key = "cptac_v1_ext"
+split_dataset = "cptac_gbm"
+manifest_dir = "manifests/pathobench_readiness_v1/cptac_ext"
+manifest_pattern = "cptac_ext_gbm_manifest.csv"
+[datasets.cptac_hnsc]
+cache_key = "cptac_v1_ext"
+split_dataset = "cptac_hnsc"
+manifest_dir = "manifests/pathobench_readiness_v1/cptac_ext"
+manifest_pattern = "cptac_ext_hnscc_manifest.csv"
+[datasets.cptac_ov]
+cache_key = "cptac_v1_ext"
+split_dataset = "cptac_ov"
+manifest_dir = "manifests/pathobench_readiness_v2/cptac_ov"
+manifest_pattern = "cptac_ov_manifest_v2.csv"
+[datasets.cptac_pda]
+cache_key = "cptac_v1_ext"
+split_dataset = "cptac_pda"
+manifest_dir = "manifests/pathobench_readiness_v1/cptac_ext"
+manifest_pattern = "cptac_ext_pda_manifest.csv"
+[datasets.cptac_ucec]
+cache_key = "cptac_v1_ext"
+split_dataset = "cptac_ucec"
+manifest_dir = "manifests/pathobench_readiness_v1/cptac_ext"
+manifest_pattern = "cptac_ext_ucec_manifest.csv"
+
 [groups.valentino_surv]
 tasks = ["valentino/OS_VALENTINO", "valentino/PFS_VALENTINO"]
 [groups.surgen]
@@ -92,6 +126,14 @@ tasks = ["surgen_sr386/braf_mutant_binary", "surgen_sr386/mmr_loss_binary", "sur
 [groups.valentino_braf]
 tasks = ["valentino_braf/braf_grading", "valentino_braf/braf_mmr", "valentino_braf/braf_tils",
          "valentino_braf/braf_synapto", "valentino_braf/braf_lymphovas_invasion"]
+[groups.cptac_ext]
+tasks = ["cptac_ccrcc/BAP1_mutation", "cptac_ccrcc/Immune_class", "cptac_ccrcc/OS",
+         "cptac_ccrcc/PBRM1_mutation", "cptac_ccrcc/VHL_mutation", "cptac_gbm/EGFR_mutation",
+         "cptac_gbm/Immune_class", "cptac_gbm/TP53_mutation", "cptac_hnsc/CASP8_mutation",
+         "cptac_hnsc/Histologic_Grade", "cptac_hnsc/Immune_class", "cptac_hnsc/OS",
+         "cptac_ov/Immune_class", "cptac_pda/Immune_class", "cptac_pda/OS",
+         "cptac_pda/SMAD4_mutation", "cptac_ucec/CTNNB1_mutation", "cptac_ucec/Immune_class",
+         "cptac_ucec/PTEN_mutation"]
 
 # ---- group valentino_surv -------------------------------------------------------------------------------------
 [[tasks]]
@@ -195,5 +237,165 @@ dataset = "valentino_braf"
 split_task = "braf_lymphovas_invasion"
 registry_task_id = "pathobench_valentino_braf_lymphovas_invasion"
 family = "morphology"
+expected_type = "binary_classification"
+sample_unit = "case"
+
+# ---- group cptac_ext (CPTAC extended DICOM cohorts; 19 task rows, official k=all.tsv splits) --------------------------------
+
+[[tasks]]
+dataset = "cptac_ccrcc"
+split_task = "BAP1_mutation"
+registry_task_id = "pathobench_cptac_ccrcc_bap1"
+family = "molecular"
+expected_type = "binary_classification"
+sample_unit = "case"
+
+[[tasks]]
+dataset = "cptac_ccrcc"
+split_task = "Immune_class"
+registry_task_id = "pathobench_cptac_ccrcc_immune"
+family = "molecular"
+expected_type = "multiclass_classification"
+sample_unit = "case"
+
+[[tasks]]
+dataset = "cptac_ccrcc"
+split_task = "OS"
+registry_task_id = "pathobench_cptac_ccrcc_os"
+family = "survival"
+expected_type = "survival"
+sample_unit = "case"
+event_col = "OS_event"
+time_col = "OS_days"
+
+[[tasks]]
+dataset = "cptac_ccrcc"
+split_task = "PBRM1_mutation"
+registry_task_id = "pathobench_cptac_ccrcc_pbrm1"
+family = "molecular"
+expected_type = "binary_classification"
+sample_unit = "case"
+
+[[tasks]]
+dataset = "cptac_ccrcc"
+split_task = "VHL_mutation"
+registry_task_id = "pathobench_cptac_ccrcc_vhl"
+family = "molecular"
+expected_type = "binary_classification"
+sample_unit = "case"
+
+[[tasks]]
+dataset = "cptac_gbm"
+split_task = "EGFR_mutation"
+registry_task_id = "pathobench_cptac_gbm_egfr"
+family = "molecular"
+expected_type = "binary_classification"
+sample_unit = "case"
+
+[[tasks]]
+dataset = "cptac_gbm"
+split_task = "Immune_class"
+registry_task_id = "pathobench_cptac_gbm_immune"
+family = "molecular"
+expected_type = "multiclass_classification"
+sample_unit = "case"
+
+[[tasks]]
+dataset = "cptac_gbm"
+split_task = "TP53_mutation"
+registry_task_id = "pathobench_cptac_gbm_tp53"
+family = "molecular"
+expected_type = "binary_classification"
+sample_unit = "case"
+
+[[tasks]]
+dataset = "cptac_hnsc"
+split_task = "CASP8_mutation"
+registry_task_id = "pathobench_cptac_hnsc_casp8"
+family = "molecular"
+expected_type = "binary_classification"
+sample_unit = "case"
+
+[[tasks]]
+dataset = "cptac_hnsc"
+split_task = "Histologic_Grade"
+registry_task_id = "pathobench_cptac_hnsc_grade"
+family = "morphology"
+expected_type = "multiclass_classification"
+sample_unit = "case"
+
+[[tasks]]
+dataset = "cptac_hnsc"
+split_task = "Immune_class"
+registry_task_id = "pathobench_cptac_hnsc_immune"
+family = "molecular"
+expected_type = "multiclass_classification"
+sample_unit = "case"
+
+[[tasks]]
+dataset = "cptac_hnsc"
+split_task = "OS"
+registry_task_id = "pathobench_cptac_hnsc_os"
+family = "survival"
+expected_type = "survival"
+sample_unit = "case"
+event_col = "OS_event"
+time_col = "OS_days"
+
+[[tasks]]
+dataset = "cptac_ov"
+split_task = "Immune_class"
+registry_task_id = "pathobench_cptac_ov_immune"
+family = "molecular"
+expected_type = "multiclass_classification"
+sample_unit = "case"
+
+[[tasks]]
+dataset = "cptac_pda"
+split_task = "Immune_class"
+registry_task_id = "pathobench_cptac_pda_immune"
+family = "molecular"
+expected_type = "multiclass_classification"
+sample_unit = "case"
+
+[[tasks]]
+dataset = "cptac_pda"
+split_task = "OS"
+registry_task_id = "pathobench_cptac_pda_os"
+family = "survival"
+expected_type = "survival"
+sample_unit = "case"
+event_col = "OS_event"
+time_col = "OS_days"
+
+[[tasks]]
+dataset = "cptac_pda"
+split_task = "SMAD4_mutation"
+registry_task_id = "pathobench_cptac_pda_smad4"
+family = "molecular"
+expected_type = "binary_classification"
+sample_unit = "case"
+
+[[tasks]]
+dataset = "cptac_ucec"
+split_task = "CTNNB1_mutation"
+registry_task_id = "pathobench_cptac_ucec_ctnnb1"
+family = "molecular"
+expected_type = "binary_classification"
+sample_unit = "case"
+
+[[tasks]]
+dataset = "cptac_ucec"
+split_task = "Immune_class"
+registry_task_id = "pathobench_cptac_ucec_immune"
+family = "molecular"
+expected_type = "multiclass_classification"
+sample_unit = "case"
+
+[[tasks]]
+dataset = "cptac_ucec"
+split_task = "PTEN_mutation"
+registry_task_id = "pathobench_cptac_ucec_pten"
+family = "molecular"
 expected_type = "binary_classification"
 sample_unit = "case"

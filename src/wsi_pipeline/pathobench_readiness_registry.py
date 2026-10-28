@@ -16,7 +16,7 @@ from pathlib import Path
 from src.wsi_pipeline import pathobench_readiness as pr
 
 # surgen_v2 / valentino_ready_v2 supersede surgen / valentino_ready (geometry verdict + corrected next commands; manifests byte-identical)
-DEFAULT_DIRS = ("surgen_v2", "dhmc_luad", "dhmc_ccrcc", "cptac_ext", "panda", "valentino_ready_v2")
+DEFAULT_DIRS = ("surgen_v2", "dhmc_luad", "dhmc_ccrcc", "cptac_ext", "panda", "valentino_ready_v3")
 _TRIDENT_RE = re.compile(r"/[^\s'\"]*?/TRIDENT(?=[\s'\"]|$)")
 
 
@@ -88,7 +88,9 @@ def load_dirs(base, names):
     return ds, tk, ms, mi
 
 
-DEFAULT_OVERRIDES = ("cptac_ov_mapping_v2",)
+# cptac_ext_ready_v2 (2026-10-22, scripts/evaluation/update_cptac_ext_readiness.py) supersedes cptac_ov_mapping_v2 for cptac_ov (it carries the v2 rows);
+# extracted_ready_v1 (2026-10-22, scripts/evaluation/update_extracted_readiness.py) marks SURGEN and Valentino-BRAF `ready` once their caches are complete
+DEFAULT_OVERRIDES = ("cptac_ext_ready_v2", "extracted_ready_v1")
 
 
 def _apply_overrides(base, overrides, ds, tk, ms, mi):

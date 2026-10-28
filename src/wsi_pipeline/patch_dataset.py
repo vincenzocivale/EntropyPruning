@@ -88,6 +88,9 @@ class OpenSlideCoordinateDataset(Dataset):
         elif self._slide is None:
             import openslide
 
+            from .dicom_sm import install_openslide_ybr_fix  # DICOM J2K "YBR_ICT" frames come back as raw YCbCr (CPTAC_EXT)
+
+            install_openslide_ybr_fix()
             self._slide = openslide.OpenSlide(str(self.wsi_path))
             if self.openslide_cache_bytes:
                 self._slide.set_cache(openslide.OpenSlideCache(self.openslide_cache_bytes))

@@ -205,10 +205,14 @@ def test_real_config_group_resolution():
     assert ids("valentino_surv") == ["OS_VALENTINO", "PFS_VALENTINO"]
     assert ids("surgen") == ["braf_mutant_binary", "mmr_loss_binary", "ras_mutant_binary", "died_within_5_years", "OS"]
     assert ids("valentino_braf") == ["braf_grading", "braf_mmr", "braf_tils", "braf_synapto", "braf_lymphovas_invasion"]
+    cptac = ["cptac_ccrcc", "cptac_gbm", "cptac_hnsc", "cptac_ov", "cptac_pda", "cptac_ucec"]
+    assert len(ids("cptac_ext")) == 19 and {t.dataset for t in pe.select_group_tasks(ec, "cptac_ext")} == set(cptac)
+    assert sum(t.is_survival for t in pe.select_group_tasks(ec, "cptac_ext")) == 3      # ccRCC, HNSC, PDA OS
     cks = {t.dataset: pp.cache_key_of(ec.panel, t.dataset) for t in ec.panel.tasks}
-    assert cks == {"valentino": "valentino_v1", "surgen_sr386": "surgen_v1", "valentino_braf": "valentino_braf_v1"}
+    assert cks == {"valentino": "valentino_v1", "surgen_sr386": "surgen_v1", "valentino_braf": "valentino_braf_v1",
+                   **{d: "cptac_v1_ext" for d in cptac}}
     assert {t.dataset: ec.panel.datasets[t.dataset]["split_dataset"] for t in ec.panel.tasks} == {
-        "valentino": "crc_outcomes", "surgen_sr386": "sr386_", "valentino_braf": "crc_outcomes"}
+        "valentino": "crc_outcomes", "surgen_sr386": "sr386_", "valentino_braf": "crc_outcomes", **{d: d for d in cptac}}
     with pytest.raises(pe.ExtensionError, match="unknown_task_group"):
         pe.select_group_tasks(ec, "nope")
     with pytest.raises(pe.ExtensionError, match="not in group"):

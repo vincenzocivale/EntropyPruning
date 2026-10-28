@@ -172,23 +172,15 @@ def test_partial_unverified_datasets_are_not_marked_ready() -> None:
         )
 
 
-def test_cptac_ext_and_dhmc_datasets_have_no_registered_tasks() -> None:
-    """CPTAC extended DICOM cohorts and DHMC LUAD/CCRCC have only
-    PARTIAL/UNVERIFIED_RAW_ID or UNVERIFIED_SLIDE_ID mapping evidence
-    (docs/wsi_dataset_catalog.md); per the documentation-only registration
-    policy, no task in tasks.toml may reference them yet."""
+CPTAC_EXT_DATASET_IDS = ("cptac_ccrcc", "cptac_gbm", "cptac_hnsc", "cptac_ov", "cptac_pda", "cptac_ucec")
+
+
+def test_dhmc_and_panda_datasets_have_no_registered_tasks() -> None:
+    """DHMC LUAD/CCRCC and PANDA have only PARTIAL/UNVERIFIED mapping evidence (docs/wsi_dataset_catalog.md); per the
+    documentation-only registration policy, no task in tasks.toml may reference them yet. (The CPTAC extended DICOM
+    cohorts left this list on 2026-10-20: mapping VERIFIED 2026-10-02, see the next test.)"""
     reg = _load_real_registry()
-    unready_dataset_ids = {
-        "cptac_ccrcc",
-        "cptac_gbm",
-        "cptac_hnsc",
-        "cptac_ov",
-        "cptac_pda",
-        "cptac_ucec",
-        "dhmc_luad",
-        "dhmc_ccrcc",
-        "panda",
-    }
+    unready_dataset_ids = {"dhmc_luad", "dhmc_ccrcc", "panda"}
     # These dataset_ids must exist (declared) ...
     for dataset_id in unready_dataset_ids:
         assert dataset_id in reg.datasets
@@ -198,6 +190,22 @@ def test_cptac_ext_and_dhmc_datasets_have_no_registered_tasks() -> None:
         referenced |= set(task.train_datasets) | set(task.test_datasets)
     leaked = unready_dataset_ids & referenced
     assert not leaked, f"unverified datasets must not be referenced by any task yet: {leaked}"
+
+
+def test_cptac_ext_tasks_are_registered_extended_and_outside_every_frozen_benchmark() -> None:
+    """CPTAC_EXT (mapping VERIFIED 2026-10-02): 19 EXTENDED task rows, registered 2026-10-20 for the extension group `cptac_ext`."""
+    reg = _load_real_registry()
+    for dataset_id in CPTAC_EXT_DATASET_IDS:
+        assert dataset_id in reg.datasets
+    cptac_tasks = {tid: t for tid, t in reg.tasks.items() if set(t.train_datasets) & set(CPTAC_EXT_DATASET_IDS)}
+    assert len(cptac_tasks) == 19 and all(tid.startswith("pathobench_cptac_") for tid in cptac_tasks)
+    assert {ds for t in cptac_tasks.values() for ds in t.train_datasets} == set(CPTAC_EXT_DATASET_IDS)
+    for bench_id, bench in reg.benchmarks.items():
+        overlap = set(bench.tasks) & set(cptac_tasks)
+        assert not overlap, f"CPTAC_EXT tasks leaked into {bench_id}: {overlap}"
+    # the frozen memberships are unchanged
+    assert tuple(reg.benchmarks["pathobench_core_v1"].tasks) == FROZEN_PATHOBENCH_CORE_V1
+    assert tuple(reg.benchmarks["external_v1"].tasks) == FROZEN_EXTERNAL_V1
 
 
 def test_non_pathobench_auxiliary_datasets_have_no_registered_tasks() -> None:

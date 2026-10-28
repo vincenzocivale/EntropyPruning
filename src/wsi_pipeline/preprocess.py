@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import shlex
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Sequence
@@ -34,7 +35,9 @@ class TridentConfig:
 
 def _base_command(config: TridentConfig) -> list[str]:
     command = [
-        "python",
+        # NOT the bare name "python": under nohup/setsid/cron without ``conda activate`` it resolves to the base
+        # interpreter (no openslide/torch) and TRIDENT dies at import within seconds (Valentino-BRAF, 2026-10-17).
+        sys.executable,
         str(config.trident_repo / "run_batch_of_slides.py"),
         "--wsi_dir",
         str(config.wsi_dir),
@@ -100,6 +103,12 @@ def run_trident_preprocessing(config: TridentConfig, stages: Sequence[str], *, d
     temp_dir.mkdir(parents=True, exist_ok=True)
     environment = os.environ.copy()
     environment.update({"TMPDIR": str(temp_dir), "TMP": str(temp_dir), "TEMP": str(temp_dir)})
+    # TRIDENT reads slides through OpenSlide in its own (spawned) processes: install the DICOM YBR_ICT colour fix there too
+    # (a no-op for non-DICOM slides; see src/wsi_pipeline/dicom_sm.py and scripts/ops/openslide_dicom_fix/sitecustomize.py)
+    repo_root = Path(__file__).resolve().parents[2]
+    environment["PYTHONPATH"] = os.pathsep.join(
+        [str(repo_root / "scripts" / "ops" / "openslide_dicom_fix"), str(repo_root)]
+        + ([environment["PYTHONPATH"]] if environment.get("PYTHONPATH") else []))
     commands = build_trident_commands(config, stages)
     for command in tqdm(commands, desc="TRIDENT stages", unit="stage"):
         printable = shlex.join(command)

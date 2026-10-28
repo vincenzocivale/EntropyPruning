@@ -355,3 +355,262 @@ raw_target_columns = { valentino_braf_missoni = "braf_lymphovas_invasion" }
 case_grouping = "patient"
 metrics = ["macro_ovr_auc"]
 notes = "EXTENDED, NOT part of pathobench_core_v1. Same Valentino BRAF subcohort/blocker as pathobench_valentino_braf_grading; coverage UNVERIFIED."
+
+# ---- CPTAC extended DICOM cohorts (CPTAC_EXT): 19 EXTENDED PathoBench tasks, registered 2026-10-20 -------------------
+# NOT members of pathobench_core_v1 / external_v1 / pathobench_panel (frozen, guarded by tests/wsi_pipeline/test_metadata_registry_extended.py).
+# Split + slide mapping verified 2026-10-02 (exact ContainerIdentifier; OV composite PatientID-ContainerIdentifier accepted). Evaluated through
+# the extension group `cptac_ext` of configs/registry/pathobench_extension.toml. OpenSlide 4.0.1 reads these DICOM series natively; the
+# adapter is src/wsi_pipeline/dicom_sm.py (series staging + YBR_ICT colour fix for the Aperio J2K frames of OV/UCEC).
+
+[tasks.pathobench_cptac_ccrcc_bap1]
+benchmark_family = "pathobench"
+task_type = "binary_classification"
+evaluation_protocol = "linear_probe_kfold"
+train_datasets = ["cptac_ccrcc"]
+test_datasets = []
+canonical_target = "bap1_mutation"
+raw_target_columns = { cptac_ccrcc = "BAP1_mutation" }
+case_grouping = "patient"
+split_source = "datasets/downstream/wsi_level/pathobench_v1/splits/cptac_ccrcc/BAP1_mutation/k=all.tsv"
+metrics = ["macro_ovr_auc"]
+notes = "EXTENDED, NOT part of pathobench_core_v1. CPTAC extended DICOM cohort; slide mapping verified (exact ContainerIdentifier, 2026-10-02)."
+
+[tasks.pathobench_cptac_ccrcc_immune]
+benchmark_family = "pathobench"
+task_type = "multiclass_classification"
+evaluation_protocol = "linear_probe_kfold"
+train_datasets = ["cptac_ccrcc"]
+test_datasets = []
+canonical_target = "immune_class"
+raw_target_columns = { cptac_ccrcc = "Immune_class" }
+case_grouping = "patient"
+split_source = "datasets/downstream/wsi_level/pathobench_v1/splits/cptac_ccrcc/Immune_class/k=all.tsv"
+metrics = ["macro_ovr_auc"]
+notes = "EXTENDED, NOT part of pathobench_core_v1. CPTAC extended DICOM cohort; slide mapping verified (exact ContainerIdentifier, 2026-10-02)."
+
+[tasks.pathobench_cptac_ccrcc_os]
+benchmark_family = "pathobench"
+task_type = "survival"
+evaluation_protocol = "survival_NOT_READY"
+train_datasets = ["cptac_ccrcc"]
+test_datasets = []
+canonical_target = "os_cptac_ccrcc"
+raw_target_columns = { cptac_ccrcc = "OS" }
+case_grouping = "patient"
+split_source = "datasets/downstream/wsi_level/pathobench_v1/splits/cptac_ccrcc/OS/k=all.tsv"
+survival_event_field = "OS_event"
+survival_time_field = "OS_days"
+metrics = ["cindex"]
+notes = "EXTENDED, NOT part of pathobench_core_v1. CPTAC extended DICOM cohort; slide mapping verified (exact ContainerIdentifier, 2026-10-02)."
+
+[tasks.pathobench_cptac_ccrcc_pbrm1]
+benchmark_family = "pathobench"
+task_type = "binary_classification"
+evaluation_protocol = "linear_probe_kfold"
+train_datasets = ["cptac_ccrcc"]
+test_datasets = []
+canonical_target = "pbrm1_mutation"
+raw_target_columns = { cptac_ccrcc = "PBRM1_mutation" }
+case_grouping = "patient"
+split_source = "datasets/downstream/wsi_level/pathobench_v1/splits/cptac_ccrcc/PBRM1_mutation/k=all.tsv"
+metrics = ["macro_ovr_auc"]
+notes = "EXTENDED, NOT part of pathobench_core_v1. CPTAC extended DICOM cohort; slide mapping verified (exact ContainerIdentifier, 2026-10-02)."
+
+[tasks.pathobench_cptac_ccrcc_vhl]
+benchmark_family = "pathobench"
+task_type = "binary_classification"
+evaluation_protocol = "linear_probe_kfold"
+train_datasets = ["cptac_ccrcc"]
+test_datasets = []
+canonical_target = "vhl_mutation"
+raw_target_columns = { cptac_ccrcc = "VHL_mutation" }
+case_grouping = "patient"
+split_source = "datasets/downstream/wsi_level/pathobench_v1/splits/cptac_ccrcc/VHL_mutation/k=all.tsv"
+metrics = ["macro_ovr_auc"]
+notes = "EXTENDED, NOT part of pathobench_core_v1. CPTAC extended DICOM cohort; slide mapping verified (exact ContainerIdentifier, 2026-10-02)."
+
+[tasks.pathobench_cptac_gbm_egfr]
+benchmark_family = "pathobench"
+task_type = "binary_classification"
+evaluation_protocol = "linear_probe_kfold"
+train_datasets = ["cptac_gbm"]
+test_datasets = []
+canonical_target = "egfr_mutation"
+raw_target_columns = { cptac_gbm = "EGFR_mutation" }
+case_grouping = "patient"
+split_source = "datasets/downstream/wsi_level/pathobench_v1/splits/cptac_gbm/EGFR_mutation/k=all.tsv"
+metrics = ["macro_ovr_auc"]
+notes = "EXTENDED, NOT part of pathobench_core_v1. CPTAC extended DICOM cohort; slide mapping verified (exact ContainerIdentifier, 2026-10-02)."
+
+[tasks.pathobench_cptac_gbm_immune]
+benchmark_family = "pathobench"
+task_type = "multiclass_classification"
+evaluation_protocol = "linear_probe_kfold"
+train_datasets = ["cptac_gbm"]
+test_datasets = []
+canonical_target = "immune_class"
+raw_target_columns = { cptac_gbm = "Immune_class" }
+case_grouping = "patient"
+split_source = "datasets/downstream/wsi_level/pathobench_v1/splits/cptac_gbm/Immune_class/k=all.tsv"
+metrics = ["macro_ovr_auc"]
+notes = "EXTENDED, NOT part of pathobench_core_v1. CPTAC extended DICOM cohort; slide mapping verified (exact ContainerIdentifier, 2026-10-02)."
+
+[tasks.pathobench_cptac_gbm_tp53]
+benchmark_family = "pathobench"
+task_type = "binary_classification"
+evaluation_protocol = "linear_probe_kfold"
+train_datasets = ["cptac_gbm"]
+test_datasets = []
+canonical_target = "tp53_mutation"
+raw_target_columns = { cptac_gbm = "TP53_mutation" }
+case_grouping = "patient"
+split_source = "datasets/downstream/wsi_level/pathobench_v1/splits/cptac_gbm/TP53_mutation/k=all.tsv"
+metrics = ["macro_ovr_auc"]
+notes = "EXTENDED, NOT part of pathobench_core_v1. CPTAC extended DICOM cohort; slide mapping verified (exact ContainerIdentifier, 2026-10-02)."
+
+[tasks.pathobench_cptac_hnsc_casp8]
+benchmark_family = "pathobench"
+task_type = "binary_classification"
+evaluation_protocol = "linear_probe_kfold"
+train_datasets = ["cptac_hnsc"]
+test_datasets = []
+canonical_target = "casp8_mutation"
+raw_target_columns = { cptac_hnsc = "CASP8_mutation" }
+case_grouping = "patient"
+split_source = "datasets/downstream/wsi_level/pathobench_v1/splits/cptac_hnsc/CASP8_mutation/k=all.tsv"
+metrics = ["macro_ovr_auc"]
+notes = "EXTENDED, NOT part of pathobench_core_v1. CPTAC extended DICOM cohort; slide mapping verified (exact ContainerIdentifier, 2026-10-02)."
+
+[tasks.pathobench_cptac_hnsc_grade]
+benchmark_family = "pathobench"
+task_type = "multiclass_classification"
+evaluation_protocol = "linear_probe_kfold"
+train_datasets = ["cptac_hnsc"]
+test_datasets = []
+canonical_target = "histologic_grade"
+raw_target_columns = { cptac_hnsc = "Histologic_Grade" }
+case_grouping = "patient"
+split_source = "datasets/downstream/wsi_level/pathobench_v1/splits/cptac_hnsc/Histologic_Grade/k=all.tsv"
+metrics = ["macro_ovr_auc"]
+notes = "EXTENDED, NOT part of pathobench_core_v1. CPTAC extended DICOM cohort; slide mapping verified (exact ContainerIdentifier, 2026-10-02)."
+
+[tasks.pathobench_cptac_hnsc_immune]
+benchmark_family = "pathobench"
+task_type = "multiclass_classification"
+evaluation_protocol = "linear_probe_kfold"
+train_datasets = ["cptac_hnsc"]
+test_datasets = []
+canonical_target = "immune_class"
+raw_target_columns = { cptac_hnsc = "Immune_class" }
+case_grouping = "patient"
+split_source = "datasets/downstream/wsi_level/pathobench_v1/splits/cptac_hnsc/Immune_class/k=all.tsv"
+metrics = ["macro_ovr_auc"]
+notes = "EXTENDED, NOT part of pathobench_core_v1. CPTAC extended DICOM cohort; slide mapping verified (exact ContainerIdentifier, 2026-10-02)."
+
+[tasks.pathobench_cptac_hnsc_os]
+benchmark_family = "pathobench"
+task_type = "survival"
+evaluation_protocol = "survival_NOT_READY"
+train_datasets = ["cptac_hnsc"]
+test_datasets = []
+canonical_target = "os_cptac_hnsc"
+raw_target_columns = { cptac_hnsc = "OS" }
+case_grouping = "patient"
+split_source = "datasets/downstream/wsi_level/pathobench_v1/splits/cptac_hnsc/OS/k=all.tsv"
+survival_event_field = "OS_event"
+survival_time_field = "OS_days"
+metrics = ["cindex"]
+notes = "EXTENDED, NOT part of pathobench_core_v1. CPTAC extended DICOM cohort; slide mapping verified (exact ContainerIdentifier, 2026-10-02)."
+
+[tasks.pathobench_cptac_ov_immune]
+benchmark_family = "pathobench"
+task_type = "multiclass_classification"
+evaluation_protocol = "linear_probe_kfold"
+train_datasets = ["cptac_ov"]
+test_datasets = []
+canonical_target = "immune_class"
+raw_target_columns = { cptac_ov = "Immune_class" }
+case_grouping = "patient"
+split_source = "datasets/downstream/wsi_level/pathobench_v1/splits/cptac_ov/Immune_class/k=all.tsv"
+metrics = ["macro_ovr_auc"]
+notes = "EXTENDED, NOT part of pathobench_core_v1. CPTAC extended DICOM cohort; slide mapping verified (exact ContainerIdentifier, 2026-10-02)."
+
+[tasks.pathobench_cptac_pda_immune]
+benchmark_family = "pathobench"
+task_type = "multiclass_classification"
+evaluation_protocol = "linear_probe_kfold"
+train_datasets = ["cptac_pda"]
+test_datasets = []
+canonical_target = "immune_class"
+raw_target_columns = { cptac_pda = "Immune_class" }
+case_grouping = "patient"
+split_source = "datasets/downstream/wsi_level/pathobench_v1/splits/cptac_pda/Immune_class/k=all.tsv"
+metrics = ["macro_ovr_auc"]
+notes = "EXTENDED, NOT part of pathobench_core_v1. CPTAC extended DICOM cohort; slide mapping verified (exact ContainerIdentifier, 2026-10-02)."
+
+[tasks.pathobench_cptac_pda_os]
+benchmark_family = "pathobench"
+task_type = "survival"
+evaluation_protocol = "survival_NOT_READY"
+train_datasets = ["cptac_pda"]
+test_datasets = []
+canonical_target = "os_cptac_pda"
+raw_target_columns = { cptac_pda = "OS" }
+case_grouping = "patient"
+split_source = "datasets/downstream/wsi_level/pathobench_v1/splits/cptac_pda/OS/k=all.tsv"
+survival_event_field = "OS_event"
+survival_time_field = "OS_days"
+metrics = ["cindex"]
+notes = "EXTENDED, NOT part of pathobench_core_v1. CPTAC extended DICOM cohort; slide mapping verified (exact ContainerIdentifier, 2026-10-02)."
+
+[tasks.pathobench_cptac_pda_smad4]
+benchmark_family = "pathobench"
+task_type = "binary_classification"
+evaluation_protocol = "linear_probe_kfold"
+train_datasets = ["cptac_pda"]
+test_datasets = []
+canonical_target = "smad4_mutation"
+raw_target_columns = { cptac_pda = "SMAD4_mutation" }
+case_grouping = "patient"
+split_source = "datasets/downstream/wsi_level/pathobench_v1/splits/cptac_pda/SMAD4_mutation/k=all.tsv"
+metrics = ["macro_ovr_auc"]
+notes = "EXTENDED, NOT part of pathobench_core_v1. CPTAC extended DICOM cohort; slide mapping verified (exact ContainerIdentifier, 2026-10-02)."
+
+[tasks.pathobench_cptac_ucec_ctnnb1]
+benchmark_family = "pathobench"
+task_type = "binary_classification"
+evaluation_protocol = "linear_probe_kfold"
+train_datasets = ["cptac_ucec"]
+test_datasets = []
+canonical_target = "ctnnb1_mutation"
+raw_target_columns = { cptac_ucec = "CTNNB1_mutation" }
+case_grouping = "patient"
+split_source = "datasets/downstream/wsi_level/pathobench_v1/splits/cptac_ucec/CTNNB1_mutation/k=all.tsv"
+metrics = ["macro_ovr_auc"]
+notes = "EXTENDED, NOT part of pathobench_core_v1. CPTAC extended DICOM cohort; slide mapping verified (exact ContainerIdentifier, 2026-10-02)."
+
+[tasks.pathobench_cptac_ucec_immune]
+benchmark_family = "pathobench"
+task_type = "multiclass_classification"
+evaluation_protocol = "linear_probe_kfold"
+train_datasets = ["cptac_ucec"]
+test_datasets = []
+canonical_target = "immune_class"
+raw_target_columns = { cptac_ucec = "Immune_class" }
+case_grouping = "patient"
+split_source = "datasets/downstream/wsi_level/pathobench_v1/splits/cptac_ucec/Immune_class/k=all.tsv"
+metrics = ["macro_ovr_auc"]
+notes = "EXTENDED, NOT part of pathobench_core_v1. CPTAC extended DICOM cohort; slide mapping verified (exact ContainerIdentifier, 2026-10-02)."
+
+[tasks.pathobench_cptac_ucec_pten]
+benchmark_family = "pathobench"
+task_type = "binary_classification"
+evaluation_protocol = "linear_probe_kfold"
+train_datasets = ["cptac_ucec"]
+test_datasets = []
+canonical_target = "pten_mutation"
+raw_target_columns = { cptac_ucec = "PTEN_mutation" }
+case_grouping = "patient"
+split_source = "datasets/downstream/wsi_level/pathobench_v1/splits/cptac_ucec/PTEN_mutation/k=all.tsv"
+metrics = ["macro_ovr_auc"]
+notes = "EXTENDED, NOT part of pathobench_core_v1. CPTAC extended DICOM cohort; slide mapping verified (exact ContainerIdentifier, 2026-10-02)."
