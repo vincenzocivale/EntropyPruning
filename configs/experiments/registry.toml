@@ -505,3 +505,58 @@ description = "Full Prov-GigaPath tile encoder (2x2 256 px @ 20x) + full GigaPat
 [experiments.wsi_eval_downstream_gigapath.variants.eaf_final]
 description = "Tile-EAF src02_keep15 + WSI-EAF src01_keep15 on Prov-GigaPath."
 
+# ---- WSI-level competitors, native protocols (docs/wsi_competitors_runbook.md) — appended 2026-10-22, BLOCKED until GPU authorised ----
+[experiments.wsi_competitor_gigapath_flash_native]
+family = "wsi_eaf"
+stage = "evaluation"
+status = "blocked"
+dataset_id = "tcga_nsclc+tcga_brca+tcga_rcc+camelyon16"
+tile_encoder = "gigapath_flash_vits16"
+wsi_encoder = "gigapath_flash_longnet12l384d"
+label_use = "slide labels for the downstream fine-tune only (encoders label-free, authors' distillation)"
+description = "Competitor: GigaPath-Flash (arXiv 2607.18218), label-free compressed slide FM, all 20x/256 tiles encoded. Authors' own slide-level recipe (scripts/run_panda_flash.sh: full fine-tune 5 epochs, blr 2e-3, wd 0.05, LD 0.95, feat layer 11, last epoch) on our 4 tasks with the AHDMIL 10 Monte-Carlo folds (the paper evaluates only PANDA/EBRAINS on custom splits). Cost/accuracy reference point."
+notes = "Code: competitors/prov-gigapath @55431e0 (Apache-2.0); glue competitors/eaf_glue/gpflash; weights already in HF cache (snapshot 685a3c8). Launch: bash competitors/eaf_glue/run_competitor.sh gpflash all. Timing: eaf_glue/common/timing.py (G1 conventions)."
+
+[experiments.wsi_competitor_ahdmil_native]
+family = "wsi_eaf"
+stage = "evaluation"
+status = "blocked"
+dataset_id = "tcga_nsclc+tcga_brca+tcga_rcc+camelyon16"
+tile_encoder = "resnet50_imagenet_trunc"
+wsi_encoder = "ahdmil_dmin_kanclam"
+label_use = "SUPERVISED ORACLE (per-task training with slide labels, 2-stage HDMIL DMIN -> AHDMIL)"
+description = "Competitor: AHDMIL (arXiv 2508.05114), 1.25x DB-LIPN triage -> ResNet50 on kept 20x/256 tiles -> DMIN. Native protocol: README hyper-parameters, 10-fold Monte-Carlo by case (TCGA 8:1:1, C16 official test), retention 0.6/0.7. Supervised oracle; report as cost/accuracy reference."
+notes = "Code: competitors/AHDMIL @2f38354 + competitors/HDMIL @ef3d468 (GPLv3 non-commercial per README, no LICENSE file: research use only, never vendored). Only change: data root via $AHDMIL_DATA (upstream_*.patch). Launch: bash competitors/eaf_glue/run_competitor.sh ahdmil all."
+
+[experiments.wsi_competitor_lrmil_native]
+family = "wsi_eaf"
+stage = "evaluation"
+status = "blocked"
+dataset_id = "tcga_nsclc+tcga_brca+tcga_rcc"
+tile_encoder = "conch_v1_vitb16"
+wsi_encoder = "lrmil_student_abmil"
+label_use = "SUPERVISED ORACLE (per-task HR teacher MIL + LR student, slide labels)"
+description = "Competitor: LRMIL (arXiv 2606.06864, MICCAI 2026), inference on 5x/256 patches only (0% 20x tiles). Native: CONCH v1 HR teacher/LR student, KD layers {0,1,11}, Adam 1e-4, patience 20, lambdas 0.5/0.5/0.3, top-k 4, 5-fold CV by patient."
+notes = "Code: competitors/LRMIL @66ea1c5 (Apache-2.0); repo ships no preprocessing and an unimportable package layout -> glue eaf_glue/lrmil (symlink shim, no upstream edits). Needs gated CONCH v1 (MahmoodLab/CONCH) -> CONCH_V1_CKPT. Launch: bash competitors/eaf_glue/run_competitor.sh lrmil nsclc (brca, rcc)."
+
+[experiments.wsi_chain_gigapath_flash_eaf]
+family = "wsi_eaf"
+stage = "distillation"
+status = "blocked"
+dataset_id = "histai_eaf_wsi_v1"
+tile_encoder = "gigapath_flash_vits16"
+wsi_encoder = "gigapath_flash_longnet12l384d"
+label_use = "none (label-free EAF recipe on HISTAI)"
+description = "New EAF host chain: GigaPath-Flash + EAF (Tile-EAF forecaster+LoRA on the ViT-S/16 tile encoder, WSI-EAF on the 12L/384d LongNet). Not implemented yet: adaptation plan of the GigaPath chain code in docs/wsi_competitors_runbook.md §5."
+notes = "Estimate ~210 GPU-h (read-bound) on hal A100 at 200 tiles/s; x3 if reads stay at the loaded 63 tiles/s."
+
+[experiments.wsi_competitor_ahdmil_eaf_compose]
+family = "wsi_eaf"
+stage = "evaluation"
+status = "blocked"
+dataset_id = "tcga_nsclc+tcga_brca+camelyon16"
+tile_encoder = "conch_v15"
+wsi_encoder = "titan"
+label_use = "AHDMIL selector trained with slide labels (supervised); encoders = EAF chain"
+description = "Composability: AHDMIL DB-LIPN selection (1.25x) -> CONCH v1.5 Full or Tile-EAF tiles -> TITAN / WSI-EAF -> EAF linear probe. Runbook §6."
+notes = "Depends on wsi_competitor_ahdmil_native checkpoints and the existing tile caches."
