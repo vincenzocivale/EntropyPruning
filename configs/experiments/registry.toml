@@ -411,6 +411,187 @@ prune_layer = 2
 keep_ratio = 0.15
 model_name = "uni2h"
 forecaster_ckpt = "/data2/home/vcivale/data/WSI/checkpoints/tile_eaf/forecaster/tile_forecaster_uni2h/src02/seed_42/best.pt"
+
+# ---------------------------------------------------------------------------------------------------------------
+# dune runner, phase D1 (2026-10-20; host = dune). THUNDER linear probe (+ kNN, SimpleShot few-shot, calibration,
+# embedding fidelity, paired bootstrap) for label-free tile baselines, the distillation ablation, Virchow2 and small
+# off-the-shelf FMs. Evaluation only: no EAF training, frozen recipe untouched. Same protocol as
+# tile_eval_thunder_conch15 (scripts/evaluation/extract_tile_thunder_arms.py + evaluate_tile_thunder_arms.py).
+# Shared GPUs on dune: accuracy metrics only, never timing. Baselines are declared in configs/registry/baselines.toml.
+[experiments.tile_baselines_thunder_conch15]
+family = "tile_eaf"
+stage = "evaluation"
+status = "ready"
+dataset_id = "thunder"
+tile_encoder = "conch_v15"
+description = "Label-free, training-free tile token-reduction baselines on frozen CONCH v1.5, pruning after the Tile-EAF source block (prune_layer 2) to the Tile-EAF budget K = round(784 * 0.15) = 118 patch tokens; all 15 THUNDER datasets; reference arm = Full CONCH v1.5."
+notes = "host = dune; dune_runner phase D1; src/models/tile/token_baselines.py; reference: tile_distill_ablation_thunder_conch15/lora_k15 (= frozen Tile-EAF src02_keep15)."
+
+[experiments.tile_baselines_thunder_conch15.variants.full]
+method = "full"
+model_name = "titan"
+
+[experiments.tile_baselines_thunder_conch15.variants.rand_tok_k15_s0]
+method = "random"
+keep_ratio = 0.15
+prune_layer = 2
+token_seed = 0
+model_name = "titan"
+
+[experiments.tile_baselines_thunder_conch15.variants.rand_tok_k15_s1]
+method = "random"
+keep_ratio = 0.15
+prune_layer = 2
+token_seed = 1
+model_name = "titan"
+
+[experiments.tile_baselines_thunder_conch15.variants.rand_tok_k15_s2]
+method = "random"
+keep_ratio = 0.15
+prune_layer = 2
+token_seed = 2
+model_name = "titan"
+
+[experiments.tile_baselines_thunder_conch15.variants.cls_topk_k15]
+method = "cls_topk"
+keep_ratio = 0.15
+prune_layer = 2
+model_name = "titan"
+
+[experiments.tile_baselines_thunder_conch15.variants.tome_k15]
+method = "tome"
+keep_ratio = 0.15
+prune_layer = 2
+model_name = "titan"
+
+[experiments.tile_baselines_thunder_conch15.variants.evit_k15]
+method = "evit"
+keep_ratio = 0.15
+prune_layer = 2
+model_name = "titan"
+
+[experiments.tile_baselines_thunder_conch15.variants.ats_k15]
+method = "ats"
+keep_ratio = 0.15
+prune_layer = 2
+model_name = "titan"
+
+[experiments.tile_distill_ablation_thunder_conch15]
+family = "tile_eaf"
+stage = "evaluation"
+status = "ready"
+dataset_id = "thunder"
+tile_encoder = "conch_v15"
+description = "Distillation ablation on THUNDER (15 datasets): frozen CONCH v1.5 pruned by the frozen src02 Tile-EAF forecaster WITHOUT LoRA at keep {0.05,0.10,0.15,0.20,0.30}, vs the distilled (LoRA) students at keep {0.10,0.15,0.20}; plus kNN / few-shot / calibration / fidelity."
+notes = "host = dune; dune_runner phase D1. Forecaster checkpoints/tile_eaf/conch_v15/conch_v15_src02/best_conch_v15_src02.pt; LoRA from checkpoints/tile_eaf/distillation/tile_joint_source_keep_conch15/src02_keep{10,15,20}/seed_42/best.pt (re-evaluation, no training)."
+
+[experiments.tile_distill_ablation_thunder_conch15.variants.nolora_k05]
+method = "eaf"
+keep_ratio = 0.05
+prune_layer = 2
+lora = false
+model_name = "titan"
+
+[experiments.tile_distill_ablation_thunder_conch15.variants.nolora_k10]
+method = "eaf"
+keep_ratio = 0.10
+prune_layer = 2
+lora = false
+model_name = "titan"
+
+[experiments.tile_distill_ablation_thunder_conch15.variants.nolora_k15]
+method = "eaf"
+keep_ratio = 0.15
+prune_layer = 2
+lora = false
+model_name = "titan"
+
+[experiments.tile_distill_ablation_thunder_conch15.variants.nolora_k20]
+method = "eaf"
+keep_ratio = 0.20
+prune_layer = 2
+lora = false
+model_name = "titan"
+
+[experiments.tile_distill_ablation_thunder_conch15.variants.nolora_k30]
+method = "eaf"
+keep_ratio = 0.30
+prune_layer = 2
+lora = false
+model_name = "titan"
+
+[experiments.tile_distill_ablation_thunder_conch15.variants.lora_k10]
+method = "eaf_lora"
+keep_ratio = 0.10
+prune_layer = 2
+lora = true
+distillation_checkpoint = "checkpoints/tile_eaf/distillation/tile_joint_source_keep_conch15/src02_keep10/seed_42/best.pt"
+model_name = "titan"
+
+[experiments.tile_distill_ablation_thunder_conch15.variants.lora_k15]
+method = "eaf_lora"
+keep_ratio = 0.15
+prune_layer = 2
+lora = true
+distillation_checkpoint = "checkpoints/tile_eaf/distillation/tile_joint_source_keep_conch15/src02_keep15/seed_42/best.pt"
+model_name = "titan"
+
+[experiments.tile_distill_ablation_thunder_conch15.variants.lora_k20]
+method = "eaf_lora"
+keep_ratio = 0.20
+prune_layer = 2
+lora = true
+distillation_checkpoint = "checkpoints/tile_eaf/distillation/tile_joint_source_keep_conch15/src02_keep20/seed_42/best.pt"
+model_name = "titan"
+
+[experiments.tile_eval_thunder_virchow2]
+family = "tile_eaf"
+stage = "evaluation"
+status = "ready"
+dataset_id = "thunder"
+tile_encoder = "virchow2"
+description = "THUNDER (15 datasets) Full Virchow2 vs the frozen Virchow2 Tile-EAF student (tile_joint_source_keep_virchow2/src02_keep15). Embedding = class token (pooled_embedding), for both arms."
+notes = "host = dune; dune_runner phase D1."
+
+[experiments.tile_eval_thunder_virchow2.variants.full]
+method = "full"
+model_name = "virchow2"
+
+[experiments.tile_eval_thunder_virchow2.variants.final]
+method = "eaf_lora"
+keep_ratio = 0.15
+prune_layer = 2
+distillation_checkpoint = "checkpoints/tile_eaf/distillation/tile_joint_source_keep_virchow2/src02_keep15/seed_42/best.pt"
+model_name = "virchow2"
+
+[experiments.tile_small_fm_thunder]
+family = "tile_eaf"
+stage = "evaluation"
+status = "ready"
+dataset_id = "thunder"
+description = "Off-the-shelf smaller FMs at lower FLOPs (evaluation-only baselines; public weights, no new credentials) on THUNDER (15 datasets); reference arm = Full CONCH v1.5 (same splits and linear-probe protocol)."
+notes = "host = dune; dune_runner phase D1. H0-mini / H-optimus are gated (403) for the available HF token and were not used."
+
+[experiments.tile_small_fm_thunder.variants.phikon]
+method = "plain"
+model_name = "phikon"
+
+[experiments.tile_small_fm_thunder.variants.phikon2]
+method = "plain"
+model_name = "phikon2"
+
+[experiments.tile_small_fm_thunder.variants.kaiko_vits16]
+method = "plain"
+model_name = "kaiko_vits16"
+
+[experiments.tile_small_fm_thunder.variants.ctranspath]
+method = "plain"
+model_name = "ctranspath"
+
+[experiments.tile_small_fm_thunder.variants.gigapath_flash]
+method = "plain"
+model_name = "gigapath_flash"
+
 # ---- Prov-GigaPath chain (second tile FM + second slide FM). DRAFT, added 2026-10-20 for user approval. ----
 # Separate experiment approved in principle by the user; it inherits the frozen CONCH v1.5 + TITAN recipe
 # (Tile-EAF src02/keep 0.15, WSI-EAF src01/keep 0.15), with no GigaPath-specific tuning.

@@ -1,0 +1,111 @@
+# Virchow2 counterparts of tile_baselines/tile_distill_ablation_thunder_conch15 (appended 2026-10-23).
+[experiments.tile_baselines_thunder_virchow2]
+family = "tile_eaf"
+stage = "evaluation"
+status = "ready"
+dataset_id = "thunder"
+tile_encoder = "virchow2"
+description = "Label-free, training-free tile token-reduction baselines on frozen Virchow2 (ViT-H/14, 1 CLS + 4 register tokens, 256 patches), pruning after the Tile-EAF source block (prune_layer 2) to the Tile-EAF budget K = round(256 * 0.15) = 38 patch tokens; all 15 THUNDER datasets; reference arm = Full Virchow2."
+notes = "host = dune; dune D1 follow-up (run_v2arms.sh, 2026-10-23); probes on ekko; src/models/tile/token_baselines.py; reference: tile_distill_ablation_thunder_virchow2/lora_k15 (= frozen Tile-EAF src02_keep15)."
+
+[experiments.tile_baselines_thunder_virchow2.variants.full]
+method = "full"
+model_name = "virchow2"
+
+[experiments.tile_baselines_thunder_virchow2.variants.rand_tok_k15_s0]
+method = "random"
+keep_ratio = 0.15
+prune_layer = 2
+token_seed = 0
+model_name = "virchow2"
+
+[experiments.tile_baselines_thunder_virchow2.variants.rand_tok_k15_s1]
+method = "random"
+keep_ratio = 0.15
+prune_layer = 2
+token_seed = 1
+model_name = "virchow2"
+
+[experiments.tile_baselines_thunder_virchow2.variants.rand_tok_k15_s2]
+method = "random"
+keep_ratio = 0.15
+prune_layer = 2
+token_seed = 2
+model_name = "virchow2"
+
+[experiments.tile_baselines_thunder_virchow2.variants.cls_topk_k15]
+method = "cls_topk"
+keep_ratio = 0.15
+prune_layer = 2
+model_name = "virchow2"
+
+[experiments.tile_baselines_thunder_virchow2.variants.tome_k15]
+method = "tome"
+keep_ratio = 0.15
+prune_layer = 2
+model_name = "virchow2"
+
+[experiments.tile_baselines_thunder_virchow2.variants.evit_k15]
+method = "evit"
+keep_ratio = 0.15
+prune_layer = 2
+model_name = "virchow2"
+
+[experiments.tile_baselines_thunder_virchow2.variants.ats_k15]
+method = "ats"
+keep_ratio = 0.15
+prune_layer = 2
+model_name = "virchow2"
+
+[experiments.tile_distill_ablation_thunder_virchow2]
+family = "tile_eaf"
+stage = "evaluation"
+status = "ready"
+dataset_id = "thunder"
+tile_encoder = "virchow2"
+description = "Distillation ablation on THUNDER (15 datasets): frozen Virchow2 (ViT-H/14, 1 CLS + 4 register tokens, 256 patches) pruned by the frozen src02 Tile-EAF forecaster WITHOUT LoRA at keep {0.05,0.10,0.15,0.20,0.30}, vs the distilled (LoRA) student at keep 0.15 only (lora_k15 = tile_eval_thunder_virchow2/final embeddings; src02_keep10/keep20 distillations do not exist for Virchow2); plus kNN / few-shot / calibration / fidelity."
+notes = "host = dune; dune D1 follow-up (run_v2arms.sh, 2026-10-23); probes on ekko. Forecaster checkpoints/tile_eaf/forecaster/tile_forecaster_virchow2/src02/seed_42/best.pt; LoRA from checkpoints/tile_eaf/distillation/tile_joint_source_keep_virchow2/src02_keep15/seed_42/best.pt (re-evaluation, no training)."
+
+[experiments.tile_distill_ablation_thunder_virchow2.variants.nolora_k05]
+method = "eaf"
+keep_ratio = 0.05
+prune_layer = 2
+lora = false
+model_name = "virchow2"
+
+[experiments.tile_distill_ablation_thunder_virchow2.variants.nolora_k10]
+method = "eaf"
+keep_ratio = 0.10
+prune_layer = 2
+lora = false
+model_name = "virchow2"
+
+[experiments.tile_distill_ablation_thunder_virchow2.variants.nolora_k15]
+method = "eaf"
+keep_ratio = 0.15
+prune_layer = 2
+lora = false
+model_name = "virchow2"
+
+[experiments.tile_distill_ablation_thunder_virchow2.variants.nolora_k20]
+method = "eaf"
+keep_ratio = 0.20
+prune_layer = 2
+lora = false
+model_name = "virchow2"
+
+[experiments.tile_distill_ablation_thunder_virchow2.variants.nolora_k30]
+method = "eaf"
+keep_ratio = 0.30
+prune_layer = 2
+lora = false
+model_name = "virchow2"
+
+[experiments.tile_distill_ablation_thunder_virchow2.variants.lora_k15]
+method = "eaf_lora"
+keep_ratio = 0.15
+prune_layer = 2
+lora = true
+distillation_checkpoint = "checkpoints/tile_eaf/distillation/tile_joint_source_keep_virchow2/src02_keep15/seed_42/best.pt"
+model_name = "virchow2"
+
