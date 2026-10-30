@@ -1081,3 +1081,50 @@ wsi_encoder = "titan"
 label_use = "AHDMIL selector trained with slide labels (supervised); encoders = EAF chain"
 description = "Composability: AHDMIL DB-LIPN selection (1.25x) -> CONCH v1.5 Full or Tile-EAF tiles -> TITAN / WSI-EAF -> EAF linear probe. Runbook §6."
 notes = "Depends on wsi_competitor_ahdmil_native checkpoints and the existing tile caches."
+
+# ---- PRISM2 (paige-ai/Prism2 slide encoder, FROZEN) on Virchow2 Full vs Tile-EAF tiles; reduced protocol -- appended 2026-10-30 (mission/prism2) ----
+# Vincenzo, 2026-10-30: the full evaluation (TCGA, CPTAC external) is for TITAN only; other WSI FMs use this reduced protocol:
+# PathoBench panel + pathobench_extension (cptac_ext, surgen, valentino, valentino_braf). No PRISM2 fine-tuning in this step: LoRA distillation
+# toward Full PRISM2 only if Tile-EAF -> frozen PRISM2 loses worse than -0.02 vs Full on the panel primary macro-metric (roadmap R15).
+# Run order: make_prism2_coords.py (CPU) -> cache_prism2_virchow2.py (GPU, per cache key) -> export_prism2_embeddings.py (GPU) -> evaluators with
+# --cache-override-full/--cache-override-eaf. Exact commands and estimates: docs/prism2.md. GPU only with Vincenzo's ok, job by job.
+[experiments.prism2_virchow2_tile_cache_reduced]
+family = "wsi_eaf"
+stage = "evaluation"
+status = "ready"
+dataset_id = "pathobench_panel_v1+pathobench_extension_v1"
+tile_encoder = "virchow2"
+label_use = "none (frozen encoders)"
+description = "Full Virchow2 and Tile-EAF Virchow2 (frozen src02_keep15 + forecaster) CLS tokens (1280-d, fp16) of 224 px @ 0.5 mpp foreground tiles in ONE WSI read, for the 7 reduced-protocol cache keys (bracs_v1, mut_het_rcc_v1, ucla_lung_v1, valentino_v1, valentino_braf_v1, surgen_v1, cptac_v1_ext): 3907 slides, ~55 M tiles."
+notes = "scripts/features/cache_prism2_virchow2.py (front end of cache_tile_dual.py), pairing audit in src/wsi_pipeline/prism2_cache.py."
+
+[experiments.prism2_pathobench_panel_v1]
+family = "wsi_eaf"
+stage = "evaluation"
+status = "ready"
+dataset_id = "pathobench_panel_v1"
+tile_encoder = "virchow2"
+wsi_encoder = "prism2_perceiver"
+label_use = "none (frozen encoders, linear probe on labels)"
+description = "Frozen PRISM2 base embedding (2560-d): Full Virchow2 tiles vs Tile-EAF Virchow2 tiles, evaluated on pathobench_panel_v1 with the unchanged strict linear probe (evaluate_pathobench_panel.py, Full slot / EAF slot overrides)."
+
+[experiments.prism2_pathobench_panel_v1.variants.full_vs_eaf_keep15]
+
+[experiments.prism2_pathobench_extension_v1]
+family = "wsi_eaf"
+stage = "evaluation"
+status = "ready"
+dataset_id = "pathobench_extension_v1"
+tile_encoder = "virchow2"
+wsi_encoder = "prism2_perceiver"
+label_use = "none (frozen encoders, linear probe on labels)"
+description = "Frozen PRISM2 base embedding: Full vs Tile-EAF Virchow2 tiles on the pathobench_extension_v1 groups cptac_ext, surgen, valentino_surv (Valentino) and valentino_braf (evaluate_pathobench_extension.py). TCGA and CPTAC (TCGA->CPTAC external) are NOT part of this reduced protocol."
+
+[experiments.prism2_pathobench_extension_v1.variants.cptac_ext]
+group = "cptac_ext"
+[experiments.prism2_pathobench_extension_v1.variants.surgen]
+group = "surgen"
+[experiments.prism2_pathobench_extension_v1.variants.valentino]
+group = "valentino_surv"
+[experiments.prism2_pathobench_extension_v1.variants.valentino_braf]
+group = "valentino_braf"
