@@ -21,6 +21,8 @@ Output, under $EAF_WSI_ROOT/caches/tile_eaf/<cache_key>/virchow2@224px_0.5mpp/_c
   slides.csv             slide_id,case_id,wsi_path                                  (cache_tile_dual.py --slides)
 
     python scripts/features/make_prism2_coords.py --cache-key valentino_v1 [--dry-run]   # paths default per cohort
+    python scripts/features/make_prism2_coords.py --cache-key prism2_histai_lora --slide-list <csv> [--dry-run]
+        # per-slide paths (HISTAI: one TRIDENT dir per subset); csv columns slide_id, raw_path, coords_path
 """
 
 from __future__ import annotations
@@ -90,34 +92,44 @@ def main(argv=None) -> int:
     ap.add_argument("--slide-ids-from", type=Path, default=None,
                     help="restrict to the slides of a tile cache dir (<slide_id>.npyd); default: the cohort's conch_v15 cache "
                          "(= the slides the Full/EAF TITAN benchmarks use)")
+    ap.add_argument("--slide-list", type=Path, default=None,
+                    help="csv slide_id,raw_path,coords_path: WSI and TRIDENT *_patches.h5 per slide (overrides the three dir options)")
     ap.add_argument("--data-root", type=Path, default=Path(os.environ.get("EAF_WSI_ROOT", "")))
     ap.add_argument("--level0", action="store_true", help="read level 0 + bicubic (default: coarsest sufficient pyramid level)")
     ap.add_argument("--max-slides", type=int)
     ap.add_argument("--dry-run", action="store_true", help="count tiles only, write nothing")
     args = ap.parse_args(argv)
 
-    wl = args.data_root / "datasets/downstream/wsi_level"
-    args.wsi_dir = args.wsi_dir or wl / COHORT_WSI[args.cache_key]
-    args.trident_dir = args.trident_dir or wl / args.cache_key / "artifacts/trident/20x_512px_0px_overlap/patches"
-    args.slide_ids_from = args.slide_ids_from or args.data_root / "caches/tile_eaf" / args.cache_key / "conch_v15"
-    wsi_by_id = {p.stem: p for p in args.wsi_dir.rglob("*") if p.suffix.lower() in WSI_EXTS}
-    ids = sorted(p.name[: -len("_patches.h5")] for p in args.trident_dir.glob("*_patches.h5"))
-    if args.slide_ids_from:
-        keep = {p.name.removesuffix(".npyd") for p in args.slide_ids_from.glob("*.npyd")}
-        ids = [s for s in ids if s in keep]
-    missing_wsi = [s for s in ids if s not in wsi_by_id]
-    ids = [s for s in ids if s in wsi_by_id][: args.max_slides]
+    if args.slide_list is not None:
+        sl = pd.read_csv(args.slide_list)
+        wsi_by_id = dict(zip(sl.slide_id, map(Path, sl.raw_path)))
+        trident_of = dict(zip(sl.slide_id, map(Path, sl.coords_path)))
+        missing_wsi = [s for s in sl.slide_id if not (wsi_by_id[s].is_file() and trident_of[s].is_file())]
+        ids = [s for s in sl.slide_id if s not in set(missing_wsi)][: args.max_slides]
+    else:
+        wl = args.data_root / "datasets/downstream/wsi_level"
+        args.wsi_dir = args.wsi_dir or wl / COHORT_WSI[args.cache_key]
+        args.trident_dir = args.trident_dir or wl / args.cache_key / "artifacts/trident/20x_512px_0px_overlap/patches"
+        args.slide_ids_from = args.slide_ids_from or args.data_root / "caches/tile_eaf" / args.cache_key / "conch_v15"
+        wsi_by_id = {p.stem: p for p in args.wsi_dir.rglob("*") if p.suffix.lower() in WSI_EXTS}
+        ids = sorted(p.name[: -len("_patches.h5")] for p in args.trident_dir.glob("*_patches.h5"))
+        if args.slide_ids_from:
+            keep = {p.name.removesuffix(".npyd") for p in args.slide_ids_from.glob("*.npyd")}
+            ids = [s for s in ids if s in keep]
+        missing_wsi = [s for s in ids if s not in wsi_by_id]
+        ids = [s for s in ids if s in wsi_by_id][: args.max_slides]
+        trident_of = {s: args.trident_dir / f"{s}_patches.h5" for s in ids}
     if not ids:
         raise SystemExit("no slide matched between --trident-dir, --wsi-dir and --slide-ids-from")
     out_dir = args.data_root / "caches/tile_eaf" / args.cache_key / GRID_DIRNAME / "_coords"
     rows = []
     for sid in ids:
-        coords, size = read_trident(args.trident_dir / f"{sid}_patches.h5")
+        coords, size = read_trident(trident_of[sid])
         grid, ps = derive_224_grid(coords, size)
         path = out_dir / f"{sid}.npyd"
         if not args.dry_run:
             with NumpyStoreWriter(path, {"patch_size_level0": ps, "read_from_pyramid": not args.level0, "slide_id": sid,
-                                         "trident_patch_size_level0": size, "derived_from": str(args.trident_dir / f"{sid}_patches.h5"),
+                                         "trident_patch_size_level0": size, "derived_from": str(trident_of[sid]),
                                          "geometry": "224px@0.5mpp lattice over TRIDENT 512px@20x tissue tiles (cell centre in tile)"},
                                   replace=True) as store:
                 store.write("coords", grid)

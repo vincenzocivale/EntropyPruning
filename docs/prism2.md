@@ -85,3 +85,35 @@ launch eaf hal 0 /data2/home/vcivale/projects/imaging/EAF_wt_prism2 "<prefix> &&
 launch eaf hal 0 /data2/home/vcivale/projects/imaging/EAF_wt_prism2 "<prefix> && python scripts/ops/gpu_job.py --name prism2_emb_<key> --out-dir \$EAF_WSI_ROOT/results/gpu_jobs/prism2_emb_<key> -- python scripts/features/export_prism2_embeddings.py --cache-key <key>"
 ```
 Pilot smoke (CPU, 2 UCLA slides x 6 tiles, real Virchow2 + Tile-EAF + PRISM2 weights) ran end to end on 2026-10-30.
+git remote -v; grep -n -i "push" README.md AGENTS.md CLAUDE.md | head -5
+git add docs/prism2.md configs/registry/prism2 scripts/features/make_prism2_coords.py scripts/features/select_histai_lora_slides.py scripts/features/export_prism2_embeddings.py scripts/training/distill_prism2_lora.py src/models/wsi/prism2_lora.py tests/models/test_prism2_lora.py
+git status --short
+export CUDA_VISIBLE_DEVICES=
+for f in scripts/features/export_prism2_embeddings.py scripts/training/distill_prism2_lora.py scripts/features/select_histai_lora_slides.py scripts/features/make_prism2_coords.py; do python $f --help >/dev/null 2>&1 && echo "help ok $f" || echo "HELP FAIL $f"; done
+python -m pytest tests/models/test_prism2_lora.py tests/wsi_pipeline/test_prism2_cache.py tests/test_no_hardcoded_roots.py tests/test_docs_config_consistency.py -q 2>&1 | tail -4
+
+## LoRA distillation (branch `mission/prism2-lora`, R15 rule / R66)
+Label-free LoRA on the PRISM2 slide encoder, Tile-EAF Virchow2 tiles -> Full PRISM2 base embedding, trained on ~1,000 HISTAI
+training slides (never an evaluation cohort). Prefix as above.
+- Slides: `scripts/features/select_histai_lora_slides.py` (WSI-EAF `train` split = `assign_case_splits`, seed 17, 0.70/0.15/0.15,
+  case = `<subset>__case_N`; 1,000 slides proportional over the 7 subsets, seed 42) -> `$EAF_WSI_ROOT/scratch/prism2_lora/histai_lora_slides.csv`
+  (copy: `configs/registry/prism2/histai_lora_slides.csv`).
+- Grids (CPU, 20 s): `make_prism2_coords.py --cache-key prism2_histai_lora --slide-list <csv>`; 11,316,632 tiles
+  (median 6,872, max 59,036 per slide). GPU cache: `cache_prism2_virchow2.py --cache-key prism2_histai_lora` (unchanged).
+- Training: `scripts/training/distill_prism2_lora.py` (LoRA r8/alpha32/dropout 0.05 on q,k,v,o of the perceiver cross-attention,
+  the 6 latent layers and the pooler cross-attention: `src/models/wsi/prism2_lora.py`, 1,269,760 trainable parameters;
+  loss 1 - cosine; 10 epochs, lr 1e-4, patience 6, seed 42; epoch 0 = frozen PRISM2 validation cosine).
+- Export: `export_prism2_embeddings.py --cache-key <key> --lora-ckpt <best.pt>` -> `caches/wsi_eaf/<key>/prism2lora__virchow2_eaf_src02_keep15`.
+
+## LoRA distillation (branch `mission/prism2-lora`, R15 rule / R66)
+Label-free LoRA on the PRISM2 slide encoder, Tile-EAF Virchow2 tiles -> Full PRISM2 base embedding, trained on ~1,000 HISTAI
+training slides (never an evaluation cohort). Prefix as above.
+- Slides: `scripts/features/select_histai_lora_slides.py` (WSI-EAF `train` split = `assign_case_splits`, seed 17, 0.70/0.15/0.15,
+  case = `<subset>__case_N`; 1,000 slides proportional over the 7 subsets, seed 42) -> `$EAF_WSI_ROOT/scratch/prism2_lora/histai_lora_slides.csv`
+  (copy: `configs/registry/prism2/histai_lora_slides.csv`).
+- Grids (CPU, 20 s): `make_prism2_coords.py --cache-key prism2_histai_lora --slide-list <csv>`; 11,316,632 tiles
+  (median 6,872, max 59,036 per slide). GPU cache: `cache_prism2_virchow2.py --cache-key prism2_histai_lora` (unchanged).
+- Training: `scripts/training/distill_prism2_lora.py` (LoRA r8/alpha32/dropout 0.05 on q,k,v,o of the perceiver cross-attention,
+  the 6 latent layers and the pooler cross-attention: `src/models/wsi/prism2_lora.py`, 1,269,760 trainable parameters;
+  loss 1 - cosine; 10 epochs, lr 1e-4, patience 6, seed 42; epoch 0 = frozen PRISM2 validation cosine).
+- Export: `export_prism2_embeddings.py --cache-key <key> --lora-ckpt <best.pt>` -> `caches/wsi_eaf/<key>/prism2lora__virchow2_eaf_src02_keep15`.

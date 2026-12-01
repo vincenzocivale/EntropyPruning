@@ -13,6 +13,9 @@ Flat directories, resume-safe (complete slides are skipped). Evaluate with the e
 the Full slot and Tile-EAF in the EAF slot, one `<dataset>=<dir>` per dataset as in docs/wsi_baselines.md (exact
 commands: docs/prism2.md). The evaluators label the Tile-EAF slot `eaf_keep15`; the override is in the run provenance.
 
+--lora-ckpt <best.pt of scripts/training/distill_prism2_lora.py>: the Tile-EAF arm only, through PRISM2 + LoRA, written to
+  caches/wsi_eaf/<out-cache-key>/prism2lora__virchow2_eaf_src02_keep15 (same record format; evaluate with the EAF-slot override).
+
 GPU: bf16 autocast as in the PRISM2 model card; one slide per forward (no padding, no mask).
 """
 
@@ -36,6 +39,7 @@ from src.wsi_pipeline.io import WSIOutputRecord, output_is_complete, write_wsi_o
 from src.wsi_pipeline.numpy_store import read_array  # noqa: E402
 
 SCHEMA = "eaf.wsi.fm_output.v1"
+REP_LORA = "prism2lora__virchow2_eaf_src02_keep15"
 ARMS = {"full": (pc.FULL_DIR, pc.REP_FULL), "eaf": (pc.EAF_DIR, pc.REP_EAF)}
 
 
@@ -55,11 +59,15 @@ def main(argv=None) -> int:
     ap.add_argument("--data-root", type=Path, default=Path(os.environ.get("EAF_WSI_ROOT", "")))
     ap.add_argument("--out-cache-key", default=None, help="default = --cache-key (use smoke_* for tests)")
     ap.add_argument("--snapshot", default=None, help="PRISM2 HF snapshot dir (default: pinned revision in the HF cache)")
+    ap.add_argument("--lora-ckpt", type=Path, default=None, help="LoRA-PRISM2 checkpoint; implies --arms eaf, slot prism2lora__...")
     ap.add_argument("--device", default="cuda:0")
     ap.add_argument("--limit", type=int, default=0, help="debug: first N slides")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args(argv)
 
+    if args.lora_ckpt:
+        args.arms = ["eaf"]
+        ARMS["eaf"] = (pc.EAF_DIR, REP_LORA)
     tiles_base = args.data_root / "caches/tile_eaf" / args.cache_key
     out_base = args.data_root / "caches/wsi_eaf" / (args.out_cache_key or args.cache_key)
     audit = pc.pairing_audit(tiles_base / pc.FULL_DIR, tiles_base / pc.EAF_DIR)
@@ -82,13 +90,22 @@ def main(argv=None) -> int:
         print("gpu guard:", guard_current_process_for_cuda(), flush=True)
     device = torch.device(args.device)
     encoder = load_prism2_slide_encoder(args.snapshot, device=device)
+    if args.lora_ckpt:
+        from src.models.wsi.prism2_lora import apply_lora, load_lora_state_dict
+
+        ck = torch.load(args.lora_ckpt, map_location="cpu")
+        a = ck["args"]
+        apply_lora(encoder, int(a["lora_r"]), float(a["lora_alpha"]), 0.0).to(device)
+        load_lora_state_dict(encoder, ck["lora"])
+        encoder.eval()
     started = time.strftime("%FT%TZ", time.gmtime())
     for arm in args.arms:
         sub, rep = ARMS[arm]
         out = out_base / rep
         out.mkdir(parents=True, exist_ok=True)
         (out / "provenance.json").write_text(json.dumps({
-            "representation_id": rep, "arm": arm, "slide_encoder": "paige-ai/Prism2 image_resampler (frozen, no fine-tuning)",
+            "representation_id": rep, "arm": arm, "slide_encoder": ("paige-ai/Prism2 image_resampler + LoRA distilled toward Full PRISM2 (%s, epoch %s)" % (args.lora_ckpt, ck["epoch"]))
+            if args.lora_ckpt else "paige-ai/Prism2 image_resampler (frozen, no fine-tuning)",
             "revision": PRISM2_REVISION, "snapshot": str(find_snapshot(args.snapshot)),
             "embedding": "get_base_embedding = image_resampler(...)['contrastive'][:, 0], 2560-d",
             "attention_kernel": "torch SDPA, one slide per forward (exact stand-in for flash_attn_varlen_func)",
